@@ -325,9 +325,10 @@ function buatTangga(g, sayap, r, b1) {
 /**
  * Bangun satu gedung. denah: meter; lantai: [[ruangan, ...], ...] per lantai; bahan: dari bahanGedung().
  * jauh: hanya dilihat dari luar, jadi sekat, tangga, dan jeruji pagar yang rapat dilewati.
- * Hasil: {lantai: [Group], atap: Group, kamar: [{ruangan, lantai, ubin, pusat, putar, p, l}], luar, lubang, rabat, depan}
+ * ubah: ubahan tembok {"lantai|x,z": {h: true} | {o: [{t, j}]}}; bila diberikan, hasilnya juga memuat daftar tembok untuk diedit.
+ * Hasil: {lantai: [Group], atap: Group, kamar: [{ruangan, lantai, ubin, pusat, putar, p, l}], luar, lubang, rabat, depan, tembok}
  */
-export function buatGedung(denah, lantai, bahan, jauh = false) {
+export function buatGedung(denah, lantai, bahan, jauh = false, ubah = null) {
     const { aksen } = bahan, bahanDinding = { dinding: bahan.dinding, dindingBawah: bahan.dindingBawah, kaca: bahan.kaca };
     const bagian = pisahLubang(denah);
     const luar = searah(bersihkan(bagian.luar), true), lubang = bagian.lubang.map(h => searah(bersihkan(h), false)), cincin = [luar, ...lubang];
@@ -340,7 +341,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false) {
     if (!sayap.some(s => s.layak)) utama.layak = true;
     utama.tangga = bertingkat && utama.koridor && utama.a1 - utama.a0 >= 8 && utama.b1 - utama.b0 >= 6.4 ? TANGGA : 0;
 
-    const kamar = [];
+    const kamar = [], tembok = [];
     const grupLantai = lantai.map((isi, i) => {
         const g = new THREE.Group(), b = new THREE.Group(), ada = new Set(), antre = [...isi];
         g.position.y = i * TL;
@@ -351,7 +352,11 @@ export function buatGedung(denah, lantai, bahan, jauh = false) {
             const kunci = tengah(p, q).map(n => n.toFixed(1)).join(), n = panjang(kurang(q, p));
             if (n < .15 || ada.has(kunci)) return;
             ada.add(kunci);
-            b.add(pada(buatDinding(n + .13, bukaan ? bukaanDinding(n, bukaan === 'pintu').map(o => ({ ...o, x: -o.x })) : [], true, bahanDinding), p, q));
+            // t: jarak tengah bukaan dari titik p sepanjang tembok
+            const asli = bukaan ? bukaanDinding(n, bukaan === 'pintu').map(o => ({ t: n / 2 - o.x, j: o.pintu ? 'pintu' : 'jendela' })) : [];
+            const id = `${i}|${kunci}`, u = ubah?.[id], hapus = u?.h === true, isiBukaan = u?.o ?? asli;
+            if (ubah) tembok.push({ lantai: i, kunci: id, a: p, b: q, panjang: n, bukaan: isiBukaan, asli, hapus });
+            if (!hapus) b.add(pada(buatDinding(n + .13, isiBukaan.map(o => ({ x: o.t - n / 2, pintu: o.j === 'pintu' })), true, bahanDinding), p, q));
         };
 
         // Bagi setiap sayap menjadi deretan ruangan; tambah sekat bila ruangan tercatat lebih banyak
@@ -423,7 +428,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false) {
     // Sisi depan: arah yang terbuka dilihat dari muka sayap utama, mis. mulut huruf U
     const { u, v, a0, a1, b1 } = utama, muka = [0, 1].map(k => u[k] * (a0 + a1) / 2 + v[k] * (b1 + 3));
     const depan = [v, u, [-u[0], -u[1]]].find(d => [0, 4, 8, 12, 16, 20, 25, 30, 40].every(n => !diDalam([muka[0] + d[0] * n, muka[1] + d[1] * n], cincin))) ?? v;
-    return { lantai: grupLantai, atap: buatAtap(luar, lubang, lantai.length * TL, bahan), kamar, luar, lubang, rabat: datar(lebarkan(luar, 1.3), 1), depan };
+    return { lantai: grupLantai, atap: buatAtap(luar, lubang, lantai.length * TL, bahan), kamar, luar, lubang, rabat: datar(lebarkan(luar, 1.3), 1), depan, tembok };
 }
 
 /* ---------- Gedung dari denah gambar sendiri ---------- */
@@ -510,7 +515,7 @@ export function buatGedungDenah(rencana, ruangan, bahan) {
         dinding: l.dinding.map(d => ({ ...d, a: [d.a[0] - gx, d.a[1] - gz], b: [d.b[0] - gx, d.b[1] - gz] })),
     }));
     const rumput = bahanFoto('leafy_grass', 3, { color: '#b5d48c' });
-    const kamar = [], nama = [], terpakai = new Set();
+    const kamar = [], nama = [], terpakai = new Set(), tembok = [];
     let atap = new THREE.Group(), utama = null;
 
     const grupLantai = lantai.map(({ ruang, dinding }, i) => {
@@ -549,9 +554,10 @@ export function buatGedungDenah(rencana, ruangan, bahan) {
             if (r.j === 'tangga' && i < lantai.length - 1) b.add(buatTanggaLurus(r, TL));
         });
 
-        dinding.forEach(d => {
+        dinding.forEach((d, k) => {
             const n = panjang(kurang(d.b, d.a));
             if (n < .1) return;
+            tembok.push({ lantai: i, a: d.a, b: d.b, panjang: n, bukaan: d.o ?? [], sumber: rencana.lantai[i].dinding[k] });
             const bukaan = (d.o ?? []).map(o => ({ x: o.t - n / 2, pintu: o.j === 'pintu' }));
             b.add(pada(buatDinding(n + .13, bukaan, true, bahanDinding), d.a, d.b));
         });
@@ -590,7 +596,7 @@ export function buatGedungDenah(rencana, ruangan, bahan) {
     });
 
     const luar = utama?.luar ?? [[-5, -5], [5, -5], [5, 5], [-5, 5]];
-    return { lantai: grupLantai, atap, kamar, nama, luar, lubang: utama?.lubang ?? [], rabat: datar(lebarkan(luar, 1.3), 1), depan: [0, 1] };
+    return { lantai: grupLantai, atap, kamar, nama, luar, lubang: utama?.lubang ?? [], rabat: datar(lebarkan(luar, 1.3), 1), depan: [0, 1], tembok };
 }
 
 /* ---------- Gedung di atas peta ---------- */

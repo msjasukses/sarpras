@@ -68,6 +68,10 @@ class GedungController extends Controller
             if ($gedung->nama !== $data['nama']) {
                 Ruangan::where('gedung', $gedung->nama)->update(['gedung' => $data['nama']]);
             }
+            // Ubahan tembok bergantung pada bentuk denah peta, jadi tidak berlaku lagi bila bentuknya berubah
+            if (array_key_exists('denah', $data) && $data['denah'] != $gedung->denah) {
+                $gedung->ubah_dinding = null;
+            }
             $gedung->update($data);
         });
         return redirect()->route('gedung.index')->with('success', 'Gedung berhasil diperbarui.');
@@ -272,6 +276,27 @@ class GedungController extends Controller
         if ($lantai) {
             $gedung->jumlah_lantai = count($lantai);
         }
+        $gedung->save();
+        return response()->json(['ok' => true]);
+    }
+
+    /** Simpan ubahan tembok gedung 3D otomatis: tembok dihapus atau jendela/pintunya diatur ulang. */
+    public function simpanDinding(Request $request, Gedung $gedung)
+    {
+        $request->validate([
+            'ubah' => ['present', 'array', 'max:3000', function ($atribut, $ubah, $gagal) {
+                if (array_is_list($ubah) && $ubah) return $gagal('Format ubahan tembok tidak dikenali.');
+                foreach ($ubah as $kunci => $isi) {
+                    $sah = preg_match('/^\d{1,2}\|-?\d{1,4}\.\d,-?\d{1,4}\.\d$/', (string) $kunci) && is_array($isi)
+                        && (($isi['h'] ?? null) === true || (isset($isi['o']) && is_array($isi['o']) && array_is_list($isi['o']) && count($isi['o']) <= 30
+                            && collect($isi['o'])->every(fn ($o) => is_array($o) && is_numeric($o['t'] ?? null) && $o['t'] >= 0 && $o['t'] <= 1000 && in_array($o['j'] ?? null, ['jendela', 'pintu'], true))));
+                    if (! $sah) return $gagal('Ubahan tembok tidak sah.');
+                }
+            }],
+        ]);
+        $ubah = collect($request->input('ubah'))->map(fn ($isi) => ($isi['h'] ?? null) === true ? ['h' => true]
+            : ['o' => array_map(fn ($o) => ['t' => round((float) $o['t'], 3), 'j' => $o['j']], $isi['o'])])->all();
+        $gedung->ubah_dinding = $ubah ?: null;
         $gedung->save();
         return response()->json(['ok' => true]);
     }

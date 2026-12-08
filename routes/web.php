@@ -54,6 +54,7 @@ Route::middleware(['auth', 'akun-aktif'])->group(function () {
     Route::put('gedung/{gedung}/warna', [\App\Http\Controllers\GedungController::class, 'warna'])->name('gedung.warna');
     Route::get('gedung/{gedung}/denah', [\App\Http\Controllers\GedungController::class, 'denahLantai'])->name('gedung.denah');
     Route::put('gedung/{gedung}/denah', [\App\Http\Controllers\GedungController::class, 'simpanDenahLantai'])->name('gedung.denah.simpan');
+    Route::put('gedung/{gedung}/dinding', [\App\Http\Controllers\GedungController::class, 'simpanDinding'])->name('gedung.dinding');
     Route::post('gedung/massal',[\App\Http\Controllers\GedungController::class, 'massal'])->name('gedung.massal');
     Route::resource('gedung', \App\Http\Controllers\GedungController::class)->except('show')->parameters(['gedung' => 'gedung']);
 

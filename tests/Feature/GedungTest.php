@@ -154,6 +154,31 @@ class GedungTest extends TestCase
         $this->from('/gedung/create')->followingRedirects()->post('/gedung', $this->isian(['denah' => 'bukan json']))->assertOk()->assertSee('Periksa kembali');
     }
 
+    public function test_ubah_tembok_gedung_otomatis(): void
+    {
+        $g = Gedung::create(['nama' => 'Gedung B', 'latitude' => -6.2, 'longitude' => 106.8, 'denah' => [[106.8, -6.2], [106.8001, -6.2], [106.8001, -6.2001]]]);
+        $ubah = ['0|-13.8,22.0' => ['h' => true], '1|2.5,-0.0' => ['o' => [['t' => 1.23456, 'j' => 'pintu'], ['t' => 4, 'j' => 'jendela']]]];
+        $this->putJson("/gedung/{$g->id}/dinding", ['ubah' => $ubah])->assertOk();
+        $g->refresh();
+        $this->assertSame(['h' => true], $g->ubah_dinding['0|-13.8,22.0']);
+        $this->assertEquals([['t' => 1.235, 'j' => 'pintu'], ['t' => 4, 'j' => 'jendela']], $g->ubah_dinding['1|2.5,-0.0']['o']);
+        $this->get('/gedung/3d?nama=Gedung+B')->assertOk()->assertSee('Edit tembok');
+
+        foreach ([['ubah' => ['x' => ['h' => true]]], ['ubah' => ['0|1.0,1.0' => ['o' => [['t' => 1, 'j' => 'lubang']]]]], ['ubah' => [['h' => true]]], ['ubah' => ['0|1.0,1.0' => ['h' => 1]]]] as $salah) {
+            $this->putJson("/gedung/{$g->id}/dinding", $salah)->assertUnprocessable();
+        }
+
+        $this->putJson("/gedung/{$g->id}/dinding", ['ubah' => []])->assertOk();
+        $this->assertNull($g->refresh()->ubah_dinding);
+
+        // Bentuk peta berubah: ubahan lama tidak berlaku lagi
+        $g->forceFill(['ubah_dinding' => $ubah])->save();
+        $this->put("/gedung/{$g->id}", $this->isian(['nama' => 'Gedung B', 'denah' => json_encode($g->denah)]))->assertSessionHasNoErrors();
+        $this->assertNotNull($g->refresh()->ubah_dinding); // bentuk sama: ubahan tetap
+        $this->put("/gedung/{$g->id}", $this->isian(['nama' => 'Gedung B']))->assertSessionHasNoErrors();
+        $this->assertNull($g->refresh()->ubah_dinding);
+    }
+
     public function test_denah_lantai_gambar_sendiri(): void
     {
         $g = Gedung::create(['nama' => 'Gedung A', 'latitude' => -6.2, 'longitude' => 106.8, 'jumlah_lantai' => 3]);

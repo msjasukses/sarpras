@@ -33,6 +33,30 @@
                 </div>
             </div>
         @endif
+        @if (!empty($gedung['id']))
+            <div class="card mb-3">
+                <div class="card-header bg-white fw-semibold"><i class="bi bi-bricks me-1"></i>Tembok &amp; jendela</div>
+                <div class="card-body">
+                    <button type="button" class="btn btn-outline-primary btn-sm w-100" id="modeTembok" aria-pressed="false"><i class="bi bi-pencil-square"></i> Edit tembok &amp; jendela</button>
+                    <div class="d-none mt-2" id="alatTembok">
+                        <div class="small text-muted mb-2" id="infoTembok" aria-live="polite"></div>
+                        <div class="d-grid gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="tbJendela"><i class="bi bi-window"></i> Tambah jendela di titik klik</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="tbPintu"><i class="bi bi-door-closed"></i> Tambah pintu di titik klik</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="tbHapusBukaan"><i class="bi bi-x-square"></i> Hapus jendela/pintu terpilih</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="tbKosongkan"><i class="bi bi-eraser"></i> Hapus semua jendela &amp; pintu tembok ini</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" id="tbHapus"></button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary {{ empty($gedung['tata_denah']['lantai']) ? '' : 'd-none' }}" id="tbAsli"><i class="bi bi-arrow-counterclockwise"></i> Kembalikan tembok ini seperti semula</button>
+                        </div>
+                        <div class="d-flex gap-1 mt-2">
+                            <button type="button" class="btn btn-sm btn-light border flex-fill" id="tbBatal"><i class="bi bi-arrow-90deg-left"></i> Batalkan</button>
+                            <button type="button" class="btn btn-sm btn-primary flex-fill" id="tbSimpan"><i class="bi bi-save"></i> Simpan</button>
+                        </div>
+                        <div class="small text-muted mt-1" id="statusTembok" role="status"></div>
+                    </div>
+                </div>
+            </div>
+        @endif
         <div class="card mb-3 d-none" id="panel">
             <div class="card-header bg-white fw-semibold" id="panelNama"></div>
             <div class="list-group list-group-flush" id="panelIsi" style="max-height:40vh;overflow-y:auto"></div>
@@ -48,7 +72,7 @@
 
 @push('scripts')
 <script type="module">
-import { THREE, BAHAN, KATALOG, Perabot, bahanFoto, buatPanggung, rapikan, tataLetak, tinggiDasar } from 'sarpras3d';
+import { THREE, BAHAN, KATALOG, Perabot, TINGGI, bahanFoto, buatPanggung, rapikan, tataLetak, tinggiDasar } from 'sarpras3d';
 import { TL, WARNA_DINDING, bahanGedung, buatGedung, buatGedungDenah, keMeter } from 'gedung3d';
 
 const gedung = {{ Js::from($gedung) }}, sekitar = {{ Js::from($sekitar) }};
@@ -106,10 +130,22 @@ function rabat(b, bahan) {
 if (pg) {
     const { scene } = pg, perabot = new Perabot(pg), { denah, asal } = siapkanDenah();
     const warna = { warna: gedung?.warna ?? '#2563eb', warna_dinding: gedung?.warna_dinding ?? null, warna_atap: gedung?.warna_atap ?? null };
-    const bahan = bahanGedung(warna);
-    const bangunan = rencana ? buatGedungDenah(rencana, new Map(semua.map(r => [r.id, r])), bahan) : buatGedung(denah, lantai.map(l => l.ruangan), bahan), { lantai: bagian, atap, kamar } = bangunan;
-    kamar.forEach(k => Object.assign(k.ruangan, { kamar: k, pusat: k.pusat }));
-    scene.add(...bagian, atap);
+    const bahan = bahanGedung(warna), petaRuangan = new Map(semua.map(r => [r.id, r]));
+    // Ubahan tembok gedung otomatis (kunci "lantai|x,z"). Gedung dengan denah sendiri mengubah denahnya langsung.
+    const ubahan = { ...(gedung?.ubah_dinding ?? {}) };
+    let bangunan = null, bagian = [], atap = null, kamar = [];
+    /** Bangun (ulang) gedung, mis. setelah tembok atau jendela diubah. */
+    function bangun() {
+        if (bangunan) {
+            scene.remove(...bagian, atap);
+            [...bagian, atap].forEach(o => o.traverse(m => m.geometry?.dispose()));
+        }
+        bangunan = rencana ? buatGedungDenah(rencana, petaRuangan, bahan) : buatGedung(denah, lantai.map(l => l.ruangan), bahan, false, ubahan);
+        ({ lantai: bagian, atap, kamar } = bangunan);
+        kamar.forEach(k => Object.assign(k.ruangan, { kamar: k, pusat: k.pusat }));
+        scene.add(...bagian, atap);
+    }
+    bangun();
     pg.langit();
 
     const kotakGedung = new THREE.Box3().setFromPoints(bangunan.luar.map(([x, z]) => new THREE.Vector3(x, 0, z)));
@@ -179,7 +215,9 @@ if (pg) {
         const luar = i === null;
         atap.visible = tetangga.visible = luar;
         bagian.forEach((g, n) => { g.visible = luar || n <= i; });
-        potong.constant = luar ? 1e4 : i * TL + 1.5;
+        // Saat mengedit tembok, tembok tampil utuh supaya jendelanya terlihat
+        potong.constant = luar ? 1e4 : i * TL + (mengedit ? TINGGI - .06 : 1.5);
+        aturProksi();
         bahanPotong.forEach(b => { b.clippingPlanes = luar ? null : [potong]; b.clipShadows = true; b.needsUpdate = true; });
         pg.ao = luar; // bayangan kontak tidak mengenal dinding terpotong
         // Dari luar kaca tampak gelap seperti aslinya; saat melihat isi lantai kaca dibuat bening
@@ -242,6 +280,7 @@ if (pg) {
     kanvas.addEventListener('pointerup', e => {
         if (!awal || Math.hypot(e.clientX - awal[0], e.clientY - awal[1]) > 5) return;
         const sinar = pg.sinar(e);
+        if (mengedit) return klikTembok(sinar);
         if (aktif === null) { // dari luar: buka lantai yang diklik
             const kena = sinar.intersectObjects([...bagian, atap, ...tetangga.children], true)[0];
             let induk = kena?.object;
@@ -302,6 +341,181 @@ if (pg) {
             gambarPilihan();
             $('statusWarna').textContent = r?.ok ? 'Warna tersimpan.' : 'Gagal menyimpan, coba lagi.';
         };
+    }
+
+    /* ---------- Edit tembok & jendela langsung di gambar 3D ---------- */
+    let mengedit = false, terpilih = null;
+    const riwayat = [], keadaan = () => JSON.stringify(rencana ? rencana.lantai : ubahan);
+    let tersimpanTembok = keadaan();
+    const proksi = new THREE.Group(), sorot = new THREE.Group();
+    scene.add(proksi, sorot);
+    const bahanProksi = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    const bahanHantu = new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: .25, depthWrite: false });
+    const bahanPilih = new THREE.MeshBasicMaterial({ color: '#2563eb', transparent: true, opacity: .16, depthWrite: false });
+    const LEBAR = { jendela: 1.5, pintu: 1 }, TINGGI_BUKAAN = { jendela: [1.1, 2.5], pintu: [0, 2.15] };
+    const garis = (w, h, d, warnaGaris) => new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)), new THREE.LineBasicMaterial({ color: warnaGaris, depthTest: false, transparent: true }));
+    const samaTembok = (x, y) => !!x && !!y && (x.kunci ? x.kunci === y.kunci : x.sumber === y.sumber);
+    const proksiDari = t => proksi.children.find(m => samaTembok(m.userData.tembok, t));
+    const kabar = teks => { if ($('statusTembok')) $('statusTembok').textContent = teks; };
+
+    /** Kotak tak terlihat di setiap tembok untuk dipilih dengan klik; tembok yang dihapus tampil merah transparan. */
+    function pasangProksi() {
+        proksi.children.forEach(m => m.geometry.dispose());
+        proksi.clear();
+        (bangunan.tembok ?? []).forEach(t => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(Math.max(t.panjang, .2), TINGGI, .34), t.hapus ? bahanHantu : bahanProksi);
+            m.position.set((t.a[0] + t.b[0]) / 2, t.lantai * TL + TINGGI / 2, (t.a[1] + t.b[1]) / 2);
+            m.rotation.y = Math.atan2(t.a[1] - t.b[1], t.b[0] - t.a[0]);
+            m.renderOrder = 2;
+            m.userData.tembok = t;
+            proksi.add(m);
+        });
+        aturProksi();
+    }
+    function aturProksi() {
+        proksi.visible = sorot.visible = mengedit;
+        proksi.children.forEach(m => { m.visible = mengedit && (aktif === null || m.userData.tembok.lantai === aktif); });
+    }
+
+    function tandaiPilihan() {
+        sorot.traverse(o => o.geometry?.dispose());
+        sorot.clear();
+        proksi.children.forEach(m => { m.material = m.userData.tembok.hapus ? bahanHantu : bahanProksi; });
+        const m = terpilih && proksiDari(terpilih.tembok);
+        if (m) {
+            const t = m.userData.tembok, g = new THREE.Group(), o = t.bukaan[terpilih.bukaan];
+            if (!t.hapus) m.material = bahanPilih;
+            g.position.copy(m.position);
+            g.rotation.copy(m.rotation);
+            g.add(garis(Math.max(t.panjang, .2), TINGGI, .36, '#2563eb'));
+            if (o) {
+                const [y1, y2] = TINGGI_BUKAAN[o.j], s = garis(LEBAR[o.j], y2 - y1, .5, '#f59e0b');
+                s.position.set(o.t - t.panjang / 2, (y1 + y2) / 2 - TINGGI / 2, 0);
+                g.add(s);
+            } else if (!t.hapus) {
+                const s = garis(.05, TINGGI, .5, '#f59e0b');
+                s.position.x = terpilih.t - t.panjang / 2;
+                g.add(s);
+            }
+            sorot.add(g);
+        }
+        perbaruiPanel();
+        pg.gambar();
+    }
+
+    function perbaruiPanel() {
+        if (!$('alatTembok')) return;
+        const t = terpilih?.tembok, o = t?.bukaan[terpilih.bukaan], ada = !!t && !t.hapus, jumlah = j => t.bukaan.filter(b => b.j === j).length;
+        $('infoTembok').textContent = !t ? 'Klik tembok di gambar 3D untuk memilihnya. Klik tepat di jendela atau pintu untuk memilih bukaan itu. Garis oranye menandai titik klik.'
+            : `Tembok lantai ${t.lantai + 1} · ${t.panjang.toFixed(1).replace('.', ',')} m` + (t.hapus ? ' · sudah dihapus' : ` · ${jumlah('jendela')} jendela, ${jumlah('pintu')} pintu`) + (o ? ` · ${o.j} terpilih` : '');
+        $('tbJendela').disabled = $('tbPintu').disabled = !ada || !!o;
+        $('tbHapusBukaan').disabled = !o;
+        $('tbKosongkan').disabled = !ada || !t.bukaan.length;
+        $('tbHapus').disabled = !t;
+        $('tbHapus').className = `btn btn-sm ${t?.hapus ? 'btn-outline-success' : 'btn-outline-danger'}`;
+        $('tbHapus').innerHTML = t?.hapus ? '<i class="bi bi-arrow-counterclockwise"></i> Pasang kembali tembok' : '<i class="bi bi-trash"></i> Hapus tembok';
+        $('tbAsli').disabled = !t || !ubahan[t.kunci];
+        $('tbBatal').disabled = !riwayat.length;
+        $('tbSimpan').disabled = keadaan() === tersimpanTembok;
+    }
+
+    /** Bangun ulang lalu pilih kembali tembok yang sama (bila masih ada). */
+    function segarkan(pilih, bukaan = -1) {
+        bangun();
+        pasangProksi();
+        tampilkan(aktif, false);
+        const baru = pilih && proksiDari(pilih)?.userData.tembok;
+        terpilih = baru ? { tembok: baru, t: Math.min(terpilih?.t ?? 0, baru.panjang), bukaan: typeof bukaan === 'function' ? baru.bukaan.findIndex(bukaan) : bukaan } : null;
+        tandaiPilihan();
+    }
+
+    /** isi: daftar jendela/pintu baru, 'hapus' (tembok), atau 'asli' (kembali seperti buatan otomatis). */
+    function ubahTembok(t, isi, bukaan = -1) {
+        riwayat.push(keadaan());
+        if (rencana) {
+            const daftar = rencana.lantai[t.lantai].dinding;
+            if (isi === 'hapus') daftar.splice(daftar.indexOf(t.sumber), 1);
+            else if (isi.length) t.sumber.o = isi;
+            else delete t.sumber.o;
+        } else if (isi === 'hapus') ubahan[t.kunci] = { h: true };
+        else if (isi === 'asli' || JSON.stringify(isi) === JSON.stringify(t.asli)) delete ubahan[t.kunci];
+        else ubahan[t.kunci] = { o: isi };
+        kabar('');
+        segarkan(isi === 'hapus' && rencana ? null : t, bukaan);
+    }
+
+    function tambahBukaan(j) {
+        const t = terpilih.tembok, w = LEBAR[j];
+        if (t.panjang < w + .3) return kabar(`Tembok ini terlalu pendek untuk ${j}.`);
+        const x = +Math.max(w / 2 + .15, Math.min(t.panjang - w / 2 - .15, terpilih.t)).toFixed(3);
+        if (t.bukaan.some(o => Math.abs(o.t - x) < (w + LEBAR[o.j]) / 2 + .15)) return kabar('Terlalu dekat dengan jendela atau pintu lain. Klik bagian tembok yang masih kosong.');
+        ubahTembok(t, [...t.bukaan, { t: x, j }].sort((a, b) => a.t - b.t), o => o.t === x);
+    }
+    function hapusTerpilih() {
+        const t = terpilih?.tembok;
+        if (!t) return;
+        if (t.bukaan[terpilih.bukaan]) ubahTembok(t, t.bukaan.filter((_, k) => k !== terpilih.bukaan));
+        else if (t.hapus) ubahTembok(t, 'asli');
+        else ubahTembok(t, 'hapus');
+    }
+
+    function klikTembok(sinar) {
+        proksi.updateMatrixWorld(true);
+        const sasaran = proksi.children.filter(m => m.visible);
+        // Dari luar, atap dan bagian gedung yang lebih dekat menghalangi tembok di belakangnya
+        const kena = sinar.intersectObjects(aktif === null ? [...sasaran, ...bagian, atap] : sasaran, true)[0];
+        const t = kena?.object.userData.tembok;
+        if (!t) terpilih = null;
+        else {
+            const x = kena.object.worldToLocal(kena.point.clone()).x + t.panjang / 2;
+            terpilih = { tembok: t, t: x, bukaan: t.hapus ? -1 : t.bukaan.findIndex(o => Math.abs(o.t - x) <= LEBAR[o.j] / 2) };
+        }
+        tandaiPilihan();
+    }
+
+    if ($('modeTembok')) {
+        pasangProksi();
+        $('modeTembok').onclick = () => {
+            mengedit = !mengedit;
+            $('modeTembok').setAttribute('aria-pressed', mengedit);
+            $('modeTembok').className = `btn btn-sm w-100 ${mengedit ? 'btn-primary' : 'btn-outline-primary'}`;
+            $('modeTembok').innerHTML = mengedit ? '<i class="bi bi-check2"></i> Selesai mengedit' : '<i class="bi bi-pencil-square"></i> Edit tembok &amp; jendela';
+            $('alatTembok').classList.toggle('d-none', !mengedit);
+            terpilih = null;
+            tampilkan(aktif, false);
+            tandaiPilihan();
+        };
+        $('tbJendela').onclick = () => tambahBukaan('jendela');
+        $('tbPintu').onclick = () => tambahBukaan('pintu');
+        $('tbHapusBukaan').onclick = hapusTerpilih;
+        $('tbKosongkan').onclick = () => ubahTembok(terpilih.tembok, []);
+        $('tbHapus').onclick = () => { terpilih.bukaan = -1; hapusTerpilih(); };
+        $('tbAsli').onclick = () => ubahTembok(terpilih.tembok, 'asli');
+        $('tbBatal').onclick = () => {
+            const s = JSON.parse(riwayat.pop());
+            if (rencana) rencana.lantai = s;
+            else { Object.keys(ubahan).forEach(k => delete ubahan[k]); Object.assign(ubahan, s); }
+            kabar('');
+            segarkan(terpilih?.tembok?.kunci ? terpilih.tembok : null);
+        };
+        $('tbSimpan').onclick = async () => {
+            $('tbSimpan').disabled = true;
+            kabar('Menyimpan...');
+            const isi = keadaan();
+            const r = await fetch({{ Js::from(!empty($gedung['id']) ? route('gedung.dinding', $gedung['id']) : '') }}.replace(/dinding$/, rencana ? 'denah' : 'dinding'), {
+                method: 'PUT', body: JSON.stringify(rencana ? { lantai: rencana.lantai } : { ubah: ubahan }),
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content },
+            }).catch(() => null);
+            if (r?.ok) tersimpanTembok = isi;
+            perbaruiPanel();
+            kabar(r?.ok ? 'Tembok & jendela tersimpan.' : 'Gagal menyimpan, coba lagi.');
+        };
+        addEventListener('keydown', e => {
+            if (!mengedit || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+            if (e.key === 'Escape') { terpilih = null; tandaiPilihan(); }
+            if ((e.key === 'Delete' || e.key === 'Backspace') && terpilih && !(terpilih.tembok.hapus && rencana)) { e.preventDefault(); hapusTerpilih(); }
+        });
+        addEventListener('beforeunload', e => { if (keadaan() !== tersimpanTembok) e.preventDefault(); });
     }
 
     pg.sinari(new THREE.Vector3(0, lantai.length * TL / 2, 0), Math.max(jari, lantai.length * TL / 2) + 4, samping.clone().multiplyScalar(.6).addScaledVector(depan, .8).setY(1.1));

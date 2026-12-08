@@ -17,6 +17,7 @@ class Gedung extends Model
         'longitude' => 'float',
         'denah' => 'array',
         'tata_denah' => 'array',
+        'ubah_dinding' => 'array',
         'jumlah_lantai' => 'integer',
         'tinggi_lantai' => 'float',
     ];
