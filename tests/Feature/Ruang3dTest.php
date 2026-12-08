@@ -50,6 +50,13 @@ class Ruang3dTest extends TestCase
         $this->assertEquals([['s' => 3, 't' => 3.55], ['s' => 0, 't' => -1.235]], $tata['pintu']);
         $this->assertEquals([['s' => 0, 'v' => 1.5, 't' => -2], ['s' => 1, 'v' => 0]], $tata['sekat']);
 
+        // Dinding keliling yang dihapus tersimpan urut
+        $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => [], 'buka' => [3, 0]])->assertOk();
+        $this->assertSame([0, 3], $r->fresh()->tata_letak['buka']);
+        foreach ([[4], [1, 1], ['a'], 'x'] as $salah) {
+            $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => [], 'buka' => $salah])->assertUnprocessable();
+        }
+
         // Tanpa data pintu: tidak disimpan, tampilan memakai pintu bawaan
         $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => []])->assertOk();
         $this->assertArrayNotHasKey('pintu', $r->fresh()->tata_letak);

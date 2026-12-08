@@ -41,8 +41,9 @@
             <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="otomatis">Susun ulang dari inventaris</button>
         </div></div>
         <div class="card mt-3">
-            <div class="card-header bg-white fw-semibold">Pintu &amp; Sekat Ruangan</div>
+            <div class="card-header bg-white fw-semibold">Dinding, Pintu &amp; Sekat</div>
             <div class="card-body p-2">
+                <div class="border rounded p-2 mb-2 small" id="daftarDinding"></div>
                 <div id="daftarPintu"></div>
                 <div id="daftarSekat"></div>
                 <div class="d-flex flex-wrap gap-1">
@@ -50,7 +51,7 @@
                     <button type="button" class="btn btn-sm btn-outline-primary" id="splitPanjang" title="Sekat melintang yang membagi panjang ruangan"><i class="bi bi-layout-split"></i> Split panjang</button>
                     <button type="button" class="btn btn-sm btn-outline-primary" id="splitLebar" title="Sekat memanjang yang membagi lebar ruangan"><i class="bi bi-layout-split" style="display:inline-block;transform:rotate(90deg)"></i> Split lebar</button>
                 </div>
-                <div class="small text-muted mt-2">Pintu dan sekat juga bisa digeser langsung di tampilan 3D.</div>
+                <div class="small text-muted mt-2">Pintu dan sekat juga bisa digeser langsung di tampilan 3D. Klik dinding di tampilan 3D lalu Hapus untuk membuangnya.</div>
             </div>
         </div>
     </div>
@@ -74,7 +75,7 @@ if (pg) {
     pg.scene.add(bingkai);
     let sembunyi = '';
     const terlihat = () => tata.benda.filter(b => tampakDari(b, pg.camera));
-    const rapi = b => rapikan(b, tata.panjang, tata.lebar, tata.sekat);
+    const rapi = b => rapikan(b, tata.panjang, tata.lebar, tata.sekat, tata.buka);
     pg.sebelumGambar = () => {
         kamar?.userData.sembunyikan(pg.camera);
         const tanda = tata.benda.map(b => +tampakDari(b, pg.camera)).join('');
@@ -98,6 +99,9 @@ if (pg) {
         } else if (bukaan?.jenis === 'pintu') {
             const { x, z, r } = letakPintu(bukaan.o, tata.panjang, tata.lebar);
             bingkaiKe(x, 0, z, 1.1, 2.22, .32, r);
+        } else if (bukaan?.jenis === 'dinding') {
+            const { s } = bukaan.o, { panjang: p, lebar: l } = tata;
+            s < 2 ? bingkaiKe((s ? 1 : -1) * (p / 2 + .07), 0, 0, .24, TINGGI, l + .28, 0) : bingkaiKe(0, 0, (s === 3 ? 1 : -1) * (l / 2 + .07), p + .28, TINGGI, .24, 0);
         } else if (bukaan) {
             const { s, v } = bukaan.o;
             s ? bingkaiKe(0, 0, v, tata.panjang, TINGGI, .24, 0) : bingkaiKe(v, 0, 0, .24, TINGGI, tata.lebar, 0);
@@ -112,7 +116,7 @@ if (pg) {
         $('alat').classList.toggle('d-none', !b && !bukaan);
         ['putar', 'gandakan'].forEach(id => $(id).classList.toggle('d-none', !b));
         if (b) $('namaBenda').textContent = inv ? `${inv.nama} · ${inv.kondisi}` : KATALOG[b.j].nama;
-        else if (bukaan) $('namaBenda').textContent = bukaan.jenis === 'pintu' ? `Pintu · ${SISI[bukaan.o.s]}` : `Sekat ruangan · split ${bukaan.o.s ? 'lebar' : 'panjang'}`;
+        else if (bukaan) $('namaBenda').textContent = bukaan.jenis === 'pintu' ? `Pintu · ${SISI[bukaan.o.s]}` : bukaan.jenis === 'dinding' ? SISI[bukaan.o.s] : `Sekat ruangan · split ${bukaan.o.s ? 'lebar' : 'panjang'}`;
         segarkan();
         document.querySelectorAll('[data-bukaan]').forEach(el => el.classList.toggle('border-primary', el.bukaan === bukaan?.o));
     }
@@ -212,10 +216,20 @@ if (pg) {
 
     function daftarBukaan() {
         const { panjang: p, lebar: l } = tata;
+        // Centang = dindingnya ada; hilangkan centang untuk menghapus dinding itu
+        $('daftarDinding').replaceChildren(el('div', 'fw-semibold mb-1', 'Dinding keliling'), ...SISI.map((nama, s) => {
+            const cek = el('div', 'form-check'), id = `dk${s}`;
+            const kotak = Object.assign(el('input', 'form-check-input'), { type: 'checkbox', id, checked: !tata.buka.includes(s) });
+            kotak.onchange = () => {
+                if (kotak.checked) { tata.buka = tata.buka.filter(q => q !== s); ubahBukaan(null); daftarBukaan(); } else hapusBukaan({ jenis: 'dinding', o: { s } });
+            };
+            cek.append(kotak, Object.assign(el('label', 'form-check-label', nama), { htmlFor: id }));
+            return cek;
+        }));
         $('daftarPintu').replaceChildren(...tata.pintu.map((o, n) => {
             const x = { jenis: 'pintu', o }, k = kartu(`Pintu ${n + 1}`, x, () => hapusBukaan(x));
             const sisi = Object.assign(el('select', 'form-select form-select-sm mt-1'), { title: 'Dinding tempat pintu' });
-            sisi.append(...SISI.map((nama, s) => Object.assign(el('option', '', nama), { value: s, selected: s === o.s })));
+            sisi.append(...SISI.map((nama, s) => Object.assign(el('option', '', nama + (tata.buka.includes(s) ? ' (dihapus)' : '')), { value: s, selected: s === o.s, disabled: tata.buka.includes(s) })));
             sisi.onchange = () => {
                 const baru = tempatPintu(+sisi.value, tata.pintu.filter(q => q !== o), p, l);
                 if (!baru) return void ($('galat').textContent = 'Dinding itu sudah penuh pintu.', sisi.value = o.s);
@@ -252,7 +266,11 @@ if (pg) {
     }
 
     function hapusBukaan({ jenis, o }) {
-        if (jenis === 'pintu') tata.pintu = tata.pintu.filter(q => q !== o);
+        if (jenis === 'dinding') {
+            // Pintu di dinding itu ikut hilang; barang dinding pindah ke dinding terdekat yang tersisa
+            tata.buka = [...new Set([...tata.buka, o.s])].sort();
+            tata.pintu = tata.pintu.filter(q => q.s !== o.s);
+        } else if (jenis === 'pintu') tata.pintu = tata.pintu.filter(q => q !== o);
         else tata.sekat = tata.sekat.filter(q => q !== o);
         ubahBukaan(null);
         daftarBukaan();
@@ -260,7 +278,7 @@ if (pg) {
 
     $('tambahPintu').onclick = () => {
         if (tata.pintu.length >= 8) return void ($('galat').textContent = 'Paling banyak 8 pintu.');
-        const o = [3, 2, 1, 0].map(s => tempatPintu(s, tata.pintu, tata.panjang, tata.lebar)).find(Boolean);
+        const o = [3, 2, 1, 0].filter(s => !tata.buka.includes(s)).map(s => tempatPintu(s, tata.pintu, tata.panjang, tata.lebar)).find(Boolean);
         if (!o) return void ($('galat').textContent = 'Tidak ada dinding yang masih muat untuk pintu baru.');
         tata.pintu.push(o);
         ubahBukaan({ jenis: 'pintu', o });
@@ -277,15 +295,16 @@ if (pg) {
         daftarBukaan();
     });
 
-    /** Pintu atau sekat di bawah penunjuk. Pintu di dinding yang sedang disembunyikan dilewati. */
+    /** Pintu, sekat, atau dinding keliling di bawah penunjuk. Yang sedang disembunyikan dilewati. */
     function ambilBukaan(sinar) {
-        const calon = [...kamar.userData.pintu.filter(m => m.userData.dinding.visible), ...kamar.userData.sekat];
+        const calon = [...kamar.userData.pintu.filter(m => m.userData.dinding.visible), ...kamar.userData.sekat, ...kamar.userData.dinding.filter(d => d.visible)];
         const kena = sinar.intersectObjects(calon, true)[0];
         if (!kena) return null;
         let o = kena.object;
-        while (!o.userData.pintu && !o.userData.sekat) o = o.parent;
+        while (!o.userData.pintu && !o.userData.sekat && o.userData.sisi == null) o = o.parent;
         // Pintu di dalam sekat dipilih bersama sekatnya
-        return { x: o.userData.pintu ? { jenis: 'pintu', o: o.userData.pintu } : { jenis: 'sekat', o: o.userData.sekat }, jarak: kena.distance };
+        const x = o.userData.pintu ? { jenis: 'pintu', o: o.userData.pintu } : o.userData.sekat ? { jenis: 'sekat', o: o.userData.sekat } : { jenis: 'dinding', o: { s: o.userData.sisi } };
+        return { x, jarak: kena.distance };
     }
 
     $('katalog').append(...Object.entries(KATALOG).map(([j, k]) => Object.assign(document.createElement('button'), {
@@ -304,7 +323,7 @@ if (pg) {
         kanvas.setPointerCapture(e.pointerId);
         if (kb && (!kena || kb.jarak < kena.jarak)) {
             const titik = sinar.ray.at(kb.jarak, new THREE.Vector3()), { o } = kb.x;
-            const pusat = kb.x.jenis === 'pintu' ? letakPintu(o, tata.panjang, tata.lebar) : { x: o.s ? titik.x : o.v, z: o.s ? o.v : titik.z };
+            const pusat = kb.x.jenis === 'pintu' ? letakPintu(o, tata.panjang, tata.lebar) : kb.x.jenis === 'dinding' ? titik : { x: o.s ? titik.x : o.v, z: o.s ? o.v : titik.z };
             geser = { bukaan: kb.x, bidang: new THREE.Plane(new THREE.Vector3(0, 1, 0), -titik.y), dx: pusat.x - titik.x, dz: pusat.z - titik.z, jalan: false };
             pilih(null, kb.x);
             return;
@@ -323,9 +342,10 @@ if (pg) {
         const x = t.x + geser.dx, z = t.z + geser.dz, { panjang: p, lebar: l } = tata;
         if (geser.bukaan) {
             const { jenis, o } = geser.bukaan;
+            if (jenis === 'dinding') return; // dinding keliling tidak digeser; ukuran ruangan diatur di panel
             if (jenis === 'pintu') {
                 // Pintu pindah ke dinding terdekat dari penunjuk
-                const jarak = [x + p / 2, p / 2 - x, z + l / 2, l / 2 - z], s = jarak.indexOf(Math.min(...jarak)), lama = { ...o };
+                const jarak = [x + p / 2, p / 2 - x, z + l / 2, l / 2 - z].map((j, s) => tata.buka.includes(s) ? Infinity : j), s = jarak.indexOf(Math.min(...jarak)), lama = { ...o };
                 Object.assign(o, { s, t: s < 2 ? z : x });
                 if (!pasPintu(o, tata.pintu, p, l)) return void Object.assign(o, lama);
                 if (o.s === lama.s && o.t === lama.t) return;
@@ -400,8 +420,8 @@ if (pg) {
     });
     $('otomatis').onclick = () => {
         if (tata.benda.length && !confirm('Susunan barang sekarang akan diganti. Pintu dan sekat tetap. Lanjutkan?')) return;
-        const { pintu, sekat } = tata;
-        tata = { ...susunOtomatis(ruangan), pintu, sekat };
+        const { pintu, sekat, buka } = tata;
+        tata = { ...susunOtomatis(ruangan), pintu, sekat, buka };
         tata.pintu.forEach(o => pasPintu(o, tata.pintu, tata.panjang, tata.lebar));
         tata.sekat.forEach(o => pasSekat(o, tata.panjang, tata.lebar));
         tata.benda.forEach(rapi);

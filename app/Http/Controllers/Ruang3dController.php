@@ -38,6 +38,9 @@ class Ruang3dController extends Controller
             'sekat.*.s' => 'required|integer|between:0,1',
             'sekat.*.v' => 'required|numeric|between:-20,20',
             'sekat.*.t' => 'nullable|numeric|between:-20,20',
+            // Dinding keliling yang dihapus (sisi 0..3)
+            'buka' => 'sometimes|list|max:4',
+            'buka.*' => 'integer|between:0,3|distinct',
         ]);
         $ruangan->tata_letak = [
             'panjang' => (float) $data['panjang'],
@@ -52,6 +55,7 @@ class Ruang3dController extends Controller
                 's' => (int) $s['s'], 'v' => round($s['v'], 3),
                 ...(isset($s['t']) ? ['t' => round($s['t'], 3)] : []),
             ], $data['sekat'] ?? []),
+            ...(! empty($data['buka']) ? ['buka' => collect($data['buka'])->map(fn ($s) => (int) $s)->sort()->values()->all()] : []),
         ];
         $ruangan->save();
         return response()->json(['ok' => true]);

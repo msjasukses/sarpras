@@ -215,7 +215,7 @@ export const KATALOG = {
     },
     kipas_dinding: {
         // Kipas tempel: pelat & lengan di dinding, rumah motor, 3 baling-baling di dalam kerangka bundar, menghadap ruangan
-        nama: 'Kipas dinding', ukuran: [.44, .5, .4], dinding: 1.9, cari: /kipas.*(dinding|tembok|wall)|wall.?fan/i, buat() {
+        nama: 'Kipas dinding', ukuran: [.44, .5, .4], dinding: 2.45, cari: /kipas.*(dinding|tembok|wall)|wall.?fan/i, buat() {
             const bilah = warna('#8ec5e8', .35), motor = tabung(B.putih, .065, .14, 0, .23, -.03), pusat = tabung(B.putih, .035, .04, 0, .28, .09);
             [motor, pusat].forEach(m => { m.rotation.x = PI / 2; });
             const cincin = (r, z, t = .006) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 8, 48), B.putih); m.position.set(0, .3, z); return m; };
@@ -549,6 +549,7 @@ export const pintuBawaan = p => [{ s: 3, t: p / 2 - .95 }];
 export function lengkapi(t) {
     t.pintu ??= pintuBawaan(t.panjang);
     t.sekat ??= [];
+    t.buka ??= [];
     return t;
 }
 
@@ -591,8 +592,10 @@ function jendelaDiSela(n, pintu) {
 }
 
 /** Ruangan tunggal. Dinding yang membelakangi kamera disembunyikan lewat sembunyikan(camera).
- *  userData.pintu: kotak tak terlihat untuk memilih pintu, userData.sekat: dinding sekat. */
-export function buatKamar(p, l, { pintu = pintuBawaan(p), sekat = [] } = {}) {
+ *  userData.pintu: kotak tak terlihat untuk memilih pintu, userData.sekat: dinding sekat, userData.dinding: 4 dinding keliling.
+ *  buka: sisi dinding keliling yang dihapus (ruang terbuka); pintu di sisi itu tidak digambar. */
+export function buatKamar(p, l, { pintu = pintuBawaan(p), sekat = [], buka = [] } = {}) {
+    pintu = pintu.filter(o => !buka.includes(o.s));
     const g = grup(buatLantai(p, l));
     const alas = kotak(B.beton, p + .28, .2, l + .28, 0, -.205);
     alas.receiveShadow = true;
@@ -601,14 +604,15 @@ export function buatKamar(p, l, { pintu = pintuBawaan(p), sekat = [] } = {}) {
     const lokal = (s, t) => (s === 1 || s === 2 ? 1 : -1) * t;
     const dinding = [[l + .28, -p / 2, 0, PI / 2], [l + .28, p / 2, 0, -PI / 2], [p, 0, -l / 2, 0], [p, 0, l / 2, PI]].map(([panjang, x, z, r], s) => {
         const di = pintu.filter(o => o.s === s).map(o => lokal(s, o.t));
-        const d = jadikanMesh(buatDinding(panjang, [...di.map(x => ({ x, pintu: true })), ...(s > 1 ? jendelaDiSela(panjang, di) : [])]), false);
+        const d = buka.includes(s) ? new THREE.Group() : jadikanMesh(buatDinding(panjang, [...di.map(x => ({ x, pintu: true })), ...(s > 1 ? jendelaDiSela(panjang, di) : [])]), false);
         const arah = new THREE.Vector3(Math.sin(r), 0, Math.cos(r));
         d.position.set(x, 0, z).addScaledVector(arah, -.07);
         d.rotation.y = r;
-        d.userData.arah = arah;
+        Object.assign(d.userData, { arah, sisi: s, hapus: buka.includes(s), panjang });
         g.add(d);
         return d;
     });
+    g.userData.dinding = dinding;
     g.userData.pintu = pintu.map(o => {
         const { x, z, r } = letakPintu(o, p, l), m = new THREE.Mesh(new THREE.BoxGeometry(LEBAR_PINTU, 2.15, .3), B.kusen);
         m.position.set(x, 1.075, z);
@@ -626,21 +630,21 @@ export function buatKamar(p, l, { pintu = pintuBawaan(p), sekat = [] } = {}) {
         g.add(d);
         return d;
     });
-    g.userData.sembunyikan = camera => dinding.forEach(d => { d.visible = camera.position.clone().sub(d.position).dot(d.userData.arah) > 0; });
+    g.userData.sembunyikan = camera => dinding.forEach(d => { d.visible = !d.userData.hapus && camera.position.clone().sub(d.position).dot(d.userData.arah) > 0; });
     return g;
 }
 
 /** Barang dinding hanya terlihat dari sisi depan, mengikuti dinding yang disembunyikan. */
 export const tampakDari = (b, camera) => !KATALOG[b.j].dinding || (camera.position.x - b.x) * Math.sin(b.r) + (camera.position.z - b.z) * Math.cos(b.r) > 0;
 
-/** Tempelkan barang dinding ke dinding atau sekat terdekat; barang lain dijaga tetap di dalam ruangan. */
-export function rapikan(b, p, l, sekat = []) {
+/** Tempelkan barang dinding ke dinding atau sekat terdekat (dinding yang dihapus dilewati); barang lain dijaga tetap di dalam ruangan. */
+export function rapikan(b, p, l, sekat = [], buka = []) {
     const k = KATALOG[b.j];
     if (k.dinding) {
         // Muka dinding: x = tegak lurus sumbu x, v = letaknya, n = arah hadapnya
         const muka = [{ x: true, v: -p / 2, n: 1 }, { x: true, v: p / 2, n: -1 }, { x: false, v: -l / 2, n: 1 }, { x: false, v: l / 2, n: -1 },
-            ...sekat.flatMap(o => [-1, 1].map(n => ({ x: !o.s, v: o.v + n * .07, n })))];
-        let pilih = muka[0], dekat = Infinity;
+            ...sekat.flatMap(o => [-1, 1].map(n => ({ x: !o.s, v: o.v + n * .07, n })))].filter((m, i) => i > 3 || !buka.includes(i));
+        let pilih = muka[0] ?? { x: true, v: -p / 2, n: 1 }, dekat = Infinity;
         muka.forEach(m => {
             const jarak = ((m.x ? b.x : b.z) - m.v) * m.n; // negatif = di belakang muka ini
             if (jarak > -.3 && Math.abs(jarak) < dekat) [pilih, dekat] = [m, Math.abs(jarak)];
