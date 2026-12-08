@@ -233,6 +233,8 @@ class GedungController extends Controller
         $angka = fn ($v, $batas) => is_int($v) || is_float($v) ? abs($v) <= $batas : false;
         $titik = fn ($t) => is_array($t) && array_is_list($t) && count($t) === 2 && $angka($t[0], 400) && $angka($t[1], 400);
         $data = $request->validate([
+            // Sudut putar denah terhadap peta (radian), untuk denah yang dibuat dari struktur otomatis
+            'sudut' => 'sometimes|nullable|numeric|between:-7,7',
             'lantai' => ['bail', 'present', 'list', 'max:10', function ($atribut, $lantai, $gagal) use ($angka, $titik) {
                 $jumlahDinding = 0;
                 foreach ($lantai as $l) {
@@ -271,7 +273,9 @@ class GedungController extends Controller
             ], $l['dinding']),
         ], $data['lantai']);
 
-        $gedung->tata_denah = $lantai ? ['lantai' => $lantai] : null;
+        // Editor denah 2D tidak mengirim sudut: pertahankan yang lama
+        $sudut = array_key_exists('sudut', $data) ? $data['sudut'] : ($gedung->tata_denah['sudut'] ?? null);
+        $gedung->tata_denah = $lantai ? ['lantai' => $lantai, ...($sudut !== null ? ['sudut' => round((float) $sudut, 6)] : [])] : null;
         // Jumlah lantai di peta mengikuti denah
         if ($lantai) {
             $gedung->jumlah_lantai = count($lantai);

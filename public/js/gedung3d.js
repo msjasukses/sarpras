@@ -341,7 +341,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false, ubah = null) {
     if (!sayap.some(s => s.layak)) utama.layak = true;
     utama.tangga = bertingkat && utama.koridor && utama.a1 - utama.a0 >= 8 && utama.b1 - utama.b0 >= 6.4 ? TANGGA : 0;
 
-    const kamar = [], tembok = [];
+    const kamar = [], tembok = [], bidangDenah = [];
     const grupLantai = lantai.map((isi, i) => {
         const g = new THREE.Group(), b = new THREE.Group(), ada = new Set(), antre = [...isi];
         g.position.y = i * TL;
@@ -379,6 +379,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false, ubah = null) {
                     if (!r) return; // ruangan yang tercatat harus tetap tampil
                     bidang = [[sampai, s.b0], [sampai, batas], [dari, batas], [dari, s.b0]].map(([a, b]) => [u[0] * a + v[0] * b, u[1] * a + v[1] * b]);
                 }
+                if (ubah) bidangDenah.push({ lantai: i, titik: bidang, j: tangga ? 'tangga' : 'ruang', r: r?.id ?? null });
                 if (!tangga || !i) {
                     const lt = ubin(bidang);
                     lt.position.y = .004;
@@ -402,6 +403,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false, ubah = null) {
             if (!koridor) return;
             const jalur = potong(s.r, [-v[0], -v[1]], -batas);
             if (jalur.length < 3) return;
+            if (ubah) bidangDenah.push({ lantai: i, titik: jalur, j: 'selasar', r: null });
             const lt = ubin(jalur);
             lt.position.y = .003;
             g.add(lt);
@@ -428,7 +430,7 @@ export function buatGedung(denah, lantai, bahan, jauh = false, ubah = null) {
     // Sisi depan: arah yang terbuka dilihat dari muka sayap utama, mis. mulut huruf U
     const { u, v, a0, a1, b1 } = utama, muka = [0, 1].map(k => u[k] * (a0 + a1) / 2 + v[k] * (b1 + 3));
     const depan = [v, u, [-u[0], -u[1]]].find(d => [0, 4, 8, 12, 16, 20, 25, 30, 40].every(n => !diDalam([muka[0] + d[0] * n, muka[1] + d[1] * n], cincin))) ?? v;
-    return { lantai: grupLantai, atap: buatAtap(luar, lubang, lantai.length * TL, bahan), kamar, luar, lubang, rabat: datar(lebarkan(luar, 1.3), 1), depan, tembok };
+    return { lantai: grupLantai, atap: buatAtap(luar, lubang, lantai.length * TL, bahan), kamar, luar, lubang, rabat: datar(lebarkan(luar, 1.3), 1), depan, tembok, bidang: bidangDenah, sumbu: utama.u };
 }
 
 /* ---------- Gedung dari denah gambar sendiri ---------- */
@@ -492,6 +494,52 @@ function bagianTerbuka(a, b, dinding) {
     return hasil.filter(([p, q]) => q > p + .05).map(([p, q]) => sx ? [[p, tetap], [q, tetap]] : [[tetap, p], [tetap, q]]);
 }
 
+/** Persegi r dikurangi persegi-persegi buang (mis. lubang tangga), dipecah menjadi persegi pada kisi. */
+function sisaPersegi(r, buang) {
+    const kena = buang.filter(t => t.x < r.x + r.p - 1e-6 && t.x + t.p > r.x + 1e-6 && t.z < r.z + r.l - 1e-6 && t.z + t.l > r.z + 1e-6);
+    if (!kena.length) return [r];
+    const sisa = petakRuang([r]);
+    petakRuang(kena).forEach(k => sisa.delete(k));
+    const hasil = [], ada = (i, j) => sisa.has(`${i},${j}`);
+    [...sisa].map(k => k.split(',').map(Number)).sort((a, b) => a[1] - b[1] || a[0] - b[0]).forEach(([i, j]) => {
+        if (!ada(i, j)) return;
+        let w = 1, h = 1;
+        while (ada(i + w, j)) w++;
+        while (Array.from({ length: w }, (_, d) => ada(i + d, j + h)).every(Boolean)) h++;
+        for (let d = 0; d < w; d++) for (let e = 0; e < h; e++) sisa.delete(`${i + d},${j + e}`);
+        hasil.push({ x: i * PETAK, z: j * PETAK, p: w * PETAK, l: h * PETAK });
+    });
+    return hasil;
+}
+
+/**
+ * Ubah gedung otomatis (hasil buatGedung dengan ubah) menjadi denah sejajar kisi yang bisa diedit penuh.
+ * sudut: putaran denah terhadap peta; titik denah = titik peta (meter) diputar sebesar sudut seperti rotation.y.
+ */
+export function jadikanDenah(b) {
+    const sudut = Math.atan2(b.sumbu[1], b.sumbu[0]), c = Math.cos(sudut), s = Math.sin(sudut);
+    const putar = ([x, z]) => [x * c + z * s, -x * s + z * c], kisi = n => Math.round(n / PETAK) * PETAK;
+    const lantai = b.lantai.map(() => ({ ruang: [], dinding: [] })), ada = new Set();
+    b.bidang.forEach(({ lantai: i, titik, j, r }) => {
+        const t = titik.map(putar), xs = t.map(p => p[0]), zs = t.map(p => p[1]);
+        const x = kisi(Math.min(...xs)), z = kisi(Math.min(...zs)), p = kisi(Math.max(...xs)) - x, l = kisi(Math.max(...zs)) - z;
+        if (p >= PETAK && l >= PETAK) lantai[i].ruang.push({ x, z, p, l, j, ...(r != null ? { r } : {}) });
+    });
+    b.tembok.forEach(({ lantai: i, a, b: q, panjang: n, bukaan, hapus }) => {
+        if (hapus) return;
+        let [p1, p2] = [a, q].map(putar);
+        // Tembok diluruskan mengikuti sumbu yang paling dekat
+        if (Math.abs(p2[0] - p1[0]) >= Math.abs(p2[1] - p1[1])) { const z = kisi((p1[1] + p2[1]) / 2); p1 = [kisi(p1[0]), z]; p2 = [kisi(p2[0]), z]; }
+        else { const x = kisi((p1[0] + p2[0]) / 2); p1 = [x, kisi(p1[1])]; p2 = [x, kisi(p2[1])]; }
+        const m = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]), kunci = `${i}|${[p1.join(), p2.join()].sort().join('|')}`;
+        if (m < PETAK || ada.has(kunci)) return;
+        ada.add(kunci);
+        const o = bukaan.map(x => ({ t: +Math.max(.6, Math.min(m - .6, x.t * m / n)).toFixed(3), j: x.j }));
+        lantai[i].dinding.push({ a: p1, b: p2, ...(o.length ? { o } : {}) });
+    });
+    return { sudut, lantai };
+}
+
 function buatTanggaLurus(r, tinggi) {
     const panjangX = r.p >= r.l, n = 18, jalan = Math.min(panjangX ? r.p : r.l, 5.6) - .3, lebar = Math.min(1.6, (panjangX ? r.l : r.p) - .2), t = new THREE.Group();
     for (let k = 0; k < n; k++) t.add(kotak(BAHAN.beton, jalan / n + .02, tinggi * (k + 1) / n, lebar, -jalan / 2 + jalan * (k + .5) / n, 0));
@@ -505,11 +553,11 @@ function buatTanggaLurus(r, tinggi) {
  * Bangun gedung dari denah gambar sendiri: {lantai: [{ruang, dinding}]} (lihat migrasi tata_denah).
  * ruangan: Map id → data ruangan. Hasilnya sama dengan buatGedung, ditambah nama: label bagian lain (toilet, gudang, lobi, ...).
  */
-export function buatGedungDenah(rencana, ruangan, bahan) {
+export function buatGedungDenah(rencana, ruangan, bahan, geser = null) {
     const { aksen } = bahan, bahanDinding = { dinding: bahan.dinding, dindingBawah: bahan.dindingBawah, kaca: bahan.kaca };
     // Geser supaya titik tengah denah di 0,0 (tetap di kisi)
     const semua = rencana.lantai.flatMap(l => l.ruang), xs = semua.flatMap(r => [r.x, r.x + r.p]), zs = semua.flatMap(r => [r.z, r.z + r.l]);
-    const [gx, gz] = semua.length ? [xs, zs].map(n => Math.round((Math.min(...n) + Math.max(...n)) / 2 / PETAK) * PETAK) : [0, 0];
+    const [gx, gz] = geser ?? (semua.length ? [xs, zs].map(n => Math.round((Math.min(...n) + Math.max(...n)) / 2 / PETAK) * PETAK) : [0, 0]);
     const lantai = rencana.lantai.map(l => ({
         ruang: l.ruang.map(r => ({ ...r, x: r.x - gx, z: r.z - gz })),
         dinding: l.dinding.map(d => ({ ...d, a: [d.a[0] - gx, d.a[1] - gz], b: [d.b[0] - gx, d.b[1] - gz] })),
@@ -535,18 +583,22 @@ export function buatGedungDenah(rencana, ruangan, bahan) {
                 g.add(m);
                 return;
             }
-            // Bagian yang seluruhnya di atas tangga lantai bawah dibiarkan berlubang untuk tangga
-            const lubangTangga = tanggaBawah.some(t => r.x >= t.x - 1e-6 && r.z >= t.z - 1e-6 && r.x + r.p <= t.x + t.p + 1e-6 && r.z + r.l <= t.z + t.l + 1e-6);
-            if (!lubangTangga) {
-                const lt = ubin(titik);
-                lt.position.y = .004;
+            // Lantai di atas tangga lantai bawah dibiarkan berlubang untuk tangga
+            const sisa = i ? sisaPersegi(r, tanggaBawah) : [r];
+            if (sisa.length) {
+                const lt = new THREE.Group();
+                sisa.forEach(q => {
+                    const t = persegi(q), m = ubin(t);
+                    m.position.y = .004;
+                    lt.add(m);
+                    b.add(pelat(BAHAN.beton, i ? .24 : .45, i ? t : lebarkan(t, .06)));
+                });
                 g.add(lt);
-                b.add(pelat(BAHAN.beton, i ? .24 : .45, i ? titik : lebarkan(titik, .06)));
                 const data = r.r != null && !terpakai.has(r.r) ? ruangan.get(r.r) : null;
                 const pusat = new THREE.Vector3(r.x + r.p / 2, i * TL, r.z + r.l / 2);
                 if (data) {
                     terpakai.add(r.r);
-                    lt.userData.ruangan = data;
+                    lt.traverse(m => { m.userData.ruangan = data; });
                     const tegak = r.l > r.p; // susunan ruangan memanjang di sumbu x-nya sendiri
                     kamar.push({ ruangan: data, lantai: i, ubin: lt, putar: tegak ? Math.PI / 2 : 0, p: (tegak ? r.l : r.p) - .2, l: (tegak ? r.p : r.l) - .2, pusat });
                 } else if (r.n && !['selasar'].includes(r.j)) nama.push({ nama: r.n, lantai: i, pusat });
@@ -596,7 +648,7 @@ export function buatGedungDenah(rencana, ruangan, bahan) {
     });
 
     const luar = utama?.luar ?? [[-5, -5], [5, -5], [5, 5], [-5, 5]];
-    return { lantai: grupLantai, atap, kamar, nama, luar, lubang: utama?.lubang ?? [], rabat: datar(lebarkan(luar, 1.3), 1), depan: [0, 1], tembok };
+    return { lantai: grupLantai, atap, kamar, nama, luar, lubang: utama?.lubang ?? [], rabat: datar(lebarkan(luar, 1.3), 1), depan: [0, 1], tembok, geser: [gx, gz] };
 }
 
 /* ---------- Gedung di atas peta ---------- */

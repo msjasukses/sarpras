@@ -162,7 +162,7 @@ class GedungTest extends TestCase
         $g->refresh();
         $this->assertSame(['h' => true], $g->ubah_dinding['0|-13.8,22.0']);
         $this->assertEquals([['t' => 1.235, 'j' => 'pintu'], ['t' => 4, 'j' => 'jendela']], $g->ubah_dinding['1|2.5,-0.0']['o']);
-        $this->get('/gedung/3d?nama=Gedung+B')->assertOk()->assertSee('Edit tembok');
+        $this->get('/gedung/3d?nama=Gedung+B')->assertOk()->assertSee('Edit struktur 3D');
 
         foreach ([['ubah' => ['x' => ['h' => true]]], ['ubah' => ['0|1.0,1.0' => ['o' => [['t' => 1, 'j' => 'lubang']]]]], ['ubah' => [['h' => true]]], ['ubah' => ['0|1.0,1.0' => ['h' => 1]]]] as $salah) {
             $this->putJson("/gedung/{$g->id}/dinding", $salah)->assertUnprocessable();
@@ -203,6 +203,14 @@ class GedungTest extends TestCase
         $this->assertEquals(['x' => 0, 'z' => 0, 'p' => 9, 'l' => 7, 'j' => 'ruang', 'n' => 'Kelas', 'r' => $r->id], $g->tata_denah['lantai'][0]['ruang'][0]);
         $this->assertArrayNotHasKey('n', $g->tata_denah['lantai'][0]['ruang'][2]);
         $this->assertEquals([['t' => 2.444, 'j' => 'jendela']], $g->tata_denah['lantai'][0]['dinding'][0]['o']);
+        $this->assertArrayNotHasKey('sudut', $g->tata_denah);
+
+        // Denah dari struktur otomatis menyimpan sudutnya terhadap peta; editor 2D yang tidak mengirim sudut tidak menghapusnya
+        $this->putJson("/gedung/{$g->id}/denah", ['lantai' => $lantai, 'sudut' => -1.7480362568])->assertOk();
+        $this->assertSame(-1.748036, $g->refresh()->tata_denah['sudut']);
+        $this->putJson("/gedung/{$g->id}/denah", ['lantai' => $lantai])->assertOk();
+        $this->assertSame(-1.748036, $g->refresh()->tata_denah['sudut']);
+        $this->putJson("/gedung/{$g->id}/denah", ['lantai' => $lantai, 'sudut' => 'x'])->assertUnprocessable();
         $this->assertArrayNotHasKey('o', $g->tata_denah['lantai'][0]['dinding'][2]);
 
         // Halaman 3D membawa denah dan tautan ke editornya
