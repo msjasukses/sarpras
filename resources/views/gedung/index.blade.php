@@ -60,6 +60,7 @@
         <div class="card mb-3 d-none" id="panel">
             <div class="card-header bg-white d-flex align-items-center gap-2">
                 <span class="fw-semibold flex-grow-1" id="panelNama"></span>
+                <a class="btn btn-sm btn-outline-secondary" id="panelDenah" title="Atur denah lantai (ruang, tembok, jendela, pintu)"><i class="bi bi-bounding-box"></i></a>
                 <a class="btn btn-sm btn-outline-secondary" id="panelUbah" title="Ubah gedung"><i class="bi bi-pencil"></i></a>
                 <button type="button" class="btn-close" id="panelTutup" aria-label="Tutup"></button>
             </div>
@@ -273,6 +274,7 @@
         const g = gedung.find(x => x.id === id);
         $('panelNama').textContent = g.nama;
         $('panelUbah').href = g.url_ubah;
+        $('panelDenah').href = g.url_denah;
         const isi = $('panelIsi');
         isi.replaceChildren();
         if (g.keterangan) isi.append(buat('p', 'text-muted small', g.keterangan));

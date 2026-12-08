@@ -213,6 +213,33 @@ export const KATALOG = {
         nama: 'AC', ukuran: [.9, .3, .22], dinding: 2.65, cari: /\bac\b|air.?cond/i,
         buat: () => grup(kotak(B.putih, .9, .3, .21, 0, 0, 0, .04), kotak(B.abu, .8, .02, .1, 0, .012, .06), kotak(B.layar, .05, .015, .003, .33, .1, .105)),
     },
+    kipas_dinding: {
+        // Kipas tempel: pelat & lengan di dinding, rumah motor, 3 baling-baling di dalam kerangka bundar, menghadap ruangan
+        nama: 'Kipas dinding', ukuran: [.44, .5, .4], dinding: 1.9, cari: /kipas.*(dinding|tembok|wall)|wall.?fan/i, buat() {
+            const bilah = warna('#8ec5e8', .35), motor = tabung(B.putih, .065, .14, 0, .23, -.03), pusat = tabung(B.putih, .035, .04, 0, .28, .09);
+            [motor, pusat].forEach(m => { m.rotation.x = PI / 2; });
+            const cincin = (r, z, t = .006) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, t, 8, 48), B.putih); m.position.set(0, .3, z); return m; };
+            const baling = [0, 1, 2].map(i => {
+                const b = new THREE.Mesh(new THREE.BoxGeometry(.085, .16, .005), bilah);
+                b.position.y = .1;
+                b.rotation.y = .35;
+                const g = grup(b);
+                g.position.set(0, .3, .095);
+                g.rotation.z = i * PI * 2 / 3;
+                return g;
+            });
+            const jari = [0, 1, 2, 3, 4, 5].map(i => { const j = new THREE.Mesh(new THREE.BoxGeometry(.004, .4, .004), B.putih); j.position.set(0, .3, .145); j.rotation.z = i * PI / 6; return j; });
+            return grup(kotak(B.putih, .1, .14, .02, 0, .2, -.19, .01), kotak(B.putih, .04, .04, .1, 0, .25, -.14, .01), motor, pusat,
+                cincin(.2, .07, .009), cincin(.2, .14, .008), cincin(.13, .145), cincin(.07, .145), ...jari, ...baling);
+        },
+    },
+    speaker: {
+        nama: 'Speaker dinding', ukuran: [.22, .34, .2], dinding: 2.3, cari: /speaker|spiker|pengeras.*suara|\btoa\b/i, buat() {
+            const kerucut = (r, y) => { const m = tabung(B.abu, r, .012, 0, y - .006, .1); m.rotation.x = PI / 2; return m; };
+            return grup(kotak(B.logam, .08, .12, .02, 0, .11, -.09), kotak(B.hitam, .22, .34, .18, 0, 0, .005, .015),
+                kotak(warna('#2b2f36', .95), .2, .3, .004, 0, .02, .095), kerucut(.075, .12), kerucut(.03, .12), kerucut(.025, .26), kotak(B.logam, .05, .012, .003, 0, .035, .098));
+        },
+    },
     kipas: { nama: 'Kipas angin', ph: 'ceiling_fan', ukuran: [1.46, .52, 1.46], plafon: true, cari: /kipas/i },
     jam: { nama: 'Jam dinding', ph: 'wall_clock', ukuran: [.32, .32, .05], dinding: 2.4, cari: /\bjam\b/i },
     apar: { nama: 'APAR', ph: 'korean_fire_extinguisher_01', ukuran: [.24, .55, .31], cari: /apar|pemadam/i },
@@ -679,7 +706,11 @@ export function susunOtomatis({ jenis, nama, inventaris }) {
     });
     if (['kelas', 'lab'].includes(jenis) && !dinding.some(u => u.j === 'papan_tulis')) taruh({ j: 'papan_tulis' }, -p / 2, 0, 0);
     dinding.forEach((u, i) => u.j === 'papan_tulis' ? taruh(u, -p / 2, i * 2.5, 0) : u.j === 'ac' ? taruh(u, (i - 1) * 1.5, -l / 2, 0)
-        : u.j === 'layar_proyektor' ? taruh(u, -p / 2, -2.5, 0) : taruh(u, -p / 2, (i % 2 ? -1 : 1) * (1.9 + i * .5), 0));
+        : u.j === 'layar_proyektor' ? taruh(u, -p / 2, -2.5, 0)
+        // Kipas dinding di dinding samping, speaker di sudut depan kelas
+        : u.j === 'kipas_dinding' ? taruh(u, (i % 2 ? -1 : 1) * p / 4, -l / 2, 0)
+        : u.j === 'speaker' ? taruh(u, -p / 2, (i % 2 ? -1 : 1) * l / 2, 0)
+        : taruh(u, -p / 2, (i % 2 ? -1 : 1) * (1.9 + i * .5), 0));
     // Proyektor diarahkan ke layar bila ada
     const layar = benda.find(b => b.j === 'layar_proyektor');
     plafon.forEach((u, i) => u.j === 'proyektor' ? taruh(u, -p / 2 + 2.6, (layar?.z ?? 0) + i * .6, -PI / 2) : taruh(u, (i % 3 - 1) * p / 4 + .5, (Math.floor(i / 3) % 2 - .5) * l / 3, 0));

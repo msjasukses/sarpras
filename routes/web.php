@@ -52,7 +52,9 @@ Route::middleware(['auth', 'akun-aktif'])->group(function () {
     Route::resource('ruangan', RuanganController::class)->except('show')->parameters(['ruangan' => 'ruangan']);
     Route::get('gedung/npsn/{npsn}', [\App\Http\Controllers\GedungController::class, 'npsn'])->middleware('throttle:30,1')->name('gedung.npsn');
     Route::put('gedung/{gedung}/warna', [\App\Http\Controllers\GedungController::class, 'warna'])->name('gedung.warna');
-    Route::post('gedung/massal', [\App\Http\Controllers\GedungController::class, 'massal'])->name('gedung.massal');
+    Route::get('gedung/{gedung}/denah', [\App\Http\Controllers\GedungController::class, 'denahLantai'])->name('gedung.denah');
+    Route::put('gedung/{gedung}/denah', [\App\Http\Controllers\GedungController::class, 'simpanDenahLantai'])->name('gedung.denah.simpan');
+    Route::post('gedung/massal',[\App\Http\Controllers\GedungController::class, 'massal'])->name('gedung.massal');
     Route::resource('gedung', \App\Http\Controllers\GedungController::class)->except('show')->parameters(['gedung' => 'gedung']);
 
     // 1. Inventaris barang + QR + mutasi aset

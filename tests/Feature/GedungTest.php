@@ -153,4 +153,52 @@ class GedungTest extends TestCase
         // Formulir tetap terbuka setelah isian ditolak
         $this->from('/gedung/create')->followingRedirects()->post('/gedung', $this->isian(['denah' => 'bukan json']))->assertOk()->assertSee('Periksa kembali');
     }
+
+    public function test_denah_lantai_gambar_sendiri(): void
+    {
+        $g = Gedung::create(['nama' => 'Gedung A', 'latitude' => -6.2, 'longitude' => 106.8, 'jumlah_lantai' => 3]);
+        $r = Ruangan::where('gedung', 'Gedung A')->first();
+        $this->get("/gedung/{$g->id}/denah")->assertOk()->assertSee('Jenis ruang')->assertSee($r->nama);
+
+        $lantai = [
+            ['ruang' => [
+                ['x' => 0, 'z' => 0, 'p' => 9, 'l' => 7, 'j' => 'ruang', 'n' => ' Kelas ', 'r' => $r->id],
+                ['x' => 0, 'z' => 7, 'p' => 9, 'l' => 2.5, 'j' => 'selasar'],
+                ['x' => 0, 'z' => 9.5, 'p' => 9, 'l' => 6, 'j' => 'taman', 'n' => ''],
+            ], 'dinding' => [
+                ['a' => [0, 0], 'b' => [9, 0], 'o' => [['t' => 2.4444, 'j' => 'jendela']]],
+                ['a' => [0, 7], 'b' => [9, 7], 'o' => [['t' => 1.1, 'j' => 'pintu']]],
+                ['a' => [0, 0], 'b' => [0, 7], 'o' => []],
+            ]],
+            ['ruang' => [], 'dinding' => []],
+        ];
+        $this->putJson("/gedung/{$g->id}/denah", ['lantai' => $lantai])->assertOk();
+        $g->refresh();
+        $this->assertSame(2, $g->jumlah_lantai);
+        $this->assertEquals(['x' => 0, 'z' => 0, 'p' => 9, 'l' => 7, 'j' => 'ruang', 'n' => 'Kelas', 'r' => $r->id], $g->tata_denah['lantai'][0]['ruang'][0]);
+        $this->assertArrayNotHasKey('n', $g->tata_denah['lantai'][0]['ruang'][2]);
+        $this->assertEquals([['t' => 2.444, 'j' => 'jendela']], $g->tata_denah['lantai'][0]['dinding'][0]['o']);
+        $this->assertArrayNotHasKey('o', $g->tata_denah['lantai'][0]['dinding'][2]);
+
+        // Halaman 3D membawa denah dan tautan ke editornya
+        $this->get('/gedung/3d?nama=Gedung+A')->assertOk()->assertSee("/gedung/{$g->id}/denah");
+        $this->assertSame(9, $this->get('/gedung/3d?nama=Gedung+A')->viewData('gedung')['tata_denah']['lantai'][0]['ruang'][0]['p']);
+
+        foreach ([
+            [['ruang' => [['x' => 0, 'z' => 0, 'p' => 9, 'l' => 7, 'j' => 'kolam']], 'dinding' => []]],
+            [['ruang' => [['x' => 0, 'z' => 0, 'p' => 0, 'l' => 7, 'j' => 'ruang']], 'dinding' => []]],
+            [['ruang' => [['x' => '0', 'z' => 0, 'p' => 9, 'l' => 7, 'j' => 'ruang']], 'dinding' => []]],
+            [['ruang' => [], 'dinding' => [['a' => [0, 0], 'b' => [9]]]]],
+            [['ruang' => [], 'dinding' => [['a' => [0, 0], 'b' => [9, 0], 'o' => [['t' => 1, 'j' => 'pagar']]]]]],
+            [['ruang' => []]],
+            'x',
+        ] as $salah) {
+            $this->putJson("/gedung/{$g->id}/denah", ['lantai' => $salah])->assertUnprocessable();
+        }
+        $this->assertSame(9, $g->fresh()->tata_denah['lantai'][0]['ruang'][0]['p']);
+
+        // Denah kosong: kembali ke susunan otomatis
+        $this->putJson("/gedung/{$g->id}/denah", ['lantai' => []])->assertOk();
+        $this->assertNull($g->fresh()->tata_denah);
+    }
 }

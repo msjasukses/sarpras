@@ -76,8 +76,9 @@ class Ruang3dController extends Controller
         return view('ruang3d.gedung', [
             'nama' => $gedung->nama ?? $ruangan->first()->gedung,
             'lantai' => $lantai,
-            'gedung' => $gedung?->only(['id', 'latitude', 'longitude', 'denah', 'warna', 'warna_dinding', 'warna_atap']),
+            'gedung' => $gedung?->only(['id', 'latitude', 'longitude', 'denah', 'tata_denah', 'warna', 'warna_dinding', 'warna_atap']),
             'urlLokasi' => $gedung ? route('gedung.edit', $gedung) : route('gedung.create', ['nama' => $ruangan->first()->gedung]),
+            'urlDenah' => $gedung ? route('gedung.denah', $gedung) : null,
             'sekitar' => $gedung?->denah ? $this->sekitar($gedung, $semua) : [],
         ]);
     }

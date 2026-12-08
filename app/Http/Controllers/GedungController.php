@@ -23,6 +23,7 @@ class GedungController extends Controller
         $gedung = Gedung::orderBy('nama')->get()->map(fn ($g) => [
             ...$g->only(['id', 'nama', 'latitude', 'longitude', 'denah', 'jumlah_lantai', 'tinggi_lantai', 'warna', 'warna_dinding', 'warna_atap', 'keterangan']),
             'url_ubah' => route('gedung.edit', $g),
+            'url_denah' => route('gedung.denah', $g),
             'url_3d' => route('gedung.3d', ['nama' => $g->nama]),
             'ruangan' => $ruangan->get(Gedung::kunci($g->nama), collect())->map(fn ($r) => [
                 'nama' => $r->nama,
@@ -204,6 +205,75 @@ class GedungController extends Controller
             'warna_dinding' => ['nullable', 'regex:/^#[0-9a-f]{6}$/i'],
             'warna_atap' => ['nullable', 'regex:/^#[0-9a-f]{6}$/i'],
         ];
+    }
+
+    /** Jenis bagian denah yang boleh digambar. */
+    public const JENIS_DENAH = ['ruang', 'toilet', 'gudang', 'tangga', 'lobi', 'selasar', 'taman'];
+
+    /** Editor denah lantai: gambar ruang, tembok, jendela, dan pintu sendiri. */
+    public function denahLantai(Gedung $gedung)
+    {
+        $ruangan = Ruangan::whereNotNull('gedung')->orderBy('lantai')->orderBy('nama')->get()
+            ->filter(fn ($r) => Gedung::kunci($r->gedung) === Gedung::kunci($gedung->nama))
+            ->map(fn ($r) => [
+                'id' => $r->id, 'nama' => $r->nama, 'lantai' => ctype_digit((string) $r->lantai) ? (int) $r->lantai : 1,
+                'panjang' => $r->tata_letak['panjang'] ?? null, 'lebar' => $r->tata_letak['lebar'] ?? null,
+            ])->values();
+
+        return view('gedung.denah', ['gedung' => $gedung, 'ruangan' => $ruangan]);
+    }
+
+    /** Simpan denah lantai. Lantai kosong: kembali ke tata letak otomatis dari bentuk peta. */
+    public function simpanDenahLantai(Request $request, Gedung $gedung)
+    {
+        $angka = fn ($v, $batas) => is_int($v) || is_float($v) ? abs($v) <= $batas : false;
+        $titik = fn ($t) => is_array($t) && array_is_list($t) && count($t) === 2 && $angka($t[0], 400) && $angka($t[1], 400);
+        $data = $request->validate([
+            'lantai' => ['bail', 'present', 'list', 'max:10', function ($atribut, $lantai, $gagal) use ($angka, $titik) {
+                $jumlahDinding = 0;
+                foreach ($lantai as $l) {
+                    $sah = is_array($l) && is_array($l['ruang'] ?? null) && array_is_list($l['ruang']) && count($l['ruang']) <= 300
+                        && is_array($l['dinding'] ?? null) && array_is_list($l['dinding']);
+                    $sah = $sah && collect($l['ruang'])->every(fn ($r) => is_array($r)
+                        && $angka($r['x'] ?? null, 400) && $angka($r['z'] ?? null, 400)
+                        && $angka($r['p'] ?? null, 200) && $r['p'] >= .5 && $angka($r['l'] ?? null, 200) && $r['l'] >= .5
+                        && in_array($r['j'] ?? null, self::JENIS_DENAH, true)
+                        && (! isset($r['n']) || is_string($r['n']) && mb_strlen($r['n']) <= 100)
+                        && (! isset($r['r']) || is_int($r['r'])));
+                    $sah = $sah && collect($l['dinding'])->every(fn ($d) => is_array($d) && $titik($d['a'] ?? null) && $titik($d['b'] ?? null)
+                        && (! isset($d['o']) || is_array($d['o']) && array_is_list($d['o']) && count($d['o']) <= 60
+                            && collect($d['o'])->every(fn ($o) => is_array($o) && $angka($o['t'] ?? null, 400) && in_array($o['j'] ?? null, ['jendela', 'pintu'], true))));
+                    $jumlahDinding += $sah ? count($l['dinding']) : 0;
+                    if (! $sah) {
+                        return $gagal('Data denah tidak valid.');
+                    }
+                }
+                if ($jumlahDinding > 5000) {
+                    $gagal('Tembok terlalu banyak (paling banyak 5000).');
+                }
+            }],
+        ]);
+
+        $bulat = fn ($v) => round((float) $v, 3);
+        $lantai = array_map(fn ($l) => [
+            'ruang' => array_map(fn ($r) => [
+                'x' => $bulat($r['x']), 'z' => $bulat($r['z']), 'p' => $bulat($r['p']), 'l' => $bulat($r['l']), 'j' => $r['j'],
+                ...(isset($r['n']) && trim($r['n']) !== '' ? ['n' => trim($r['n'])] : []),
+                ...(isset($r['r']) ? ['r' => $r['r']] : []),
+            ], $l['ruang']),
+            'dinding' => array_map(fn ($d) => [
+                'a' => array_map($bulat, $d['a']), 'b' => array_map($bulat, $d['b']),
+                ...(! empty($d['o']) ? ['o' => array_map(fn ($o) => ['t' => $bulat($o['t']), 'j' => $o['j']], $d['o'])] : []),
+            ], $l['dinding']),
+        ], $data['lantai']);
+
+        $gedung->tata_denah = $lantai ? ['lantai' => $lantai] : null;
+        // Jumlah lantai di peta mengikuti denah
+        if ($lantai) {
+            $gedung->jumlah_lantai = count($lantai);
+        }
+        $gedung->save();
+        return response()->json(['ok' => true]);
     }
 
     /** Simpan warna gedung dari halaman gedung 3D. */

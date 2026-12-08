@@ -2,6 +2,9 @@
 @section('title', $nama)
 @section('actions')
     <a href="{{ route('gedung.index') }}" class="btn btn-outline-secondary"><i class="bi bi-map"></i> Peta</a>
+    @if ($urlDenah)
+        <a href="{{ $urlDenah }}" class="btn btn-primary"><i class="bi bi-bounding-box"></i> Atur denah</a>
+    @endif
 @endsection
 
 @section('content')
@@ -46,9 +49,17 @@
 @push('scripts')
 <script type="module">
 import { THREE, BAHAN, KATALOG, Perabot, bahanFoto, buatPanggung, rapikan, tataLetak, tinggiDasar } from 'sarpras3d';
-import { TL, WARNA_DINDING, bahanGedung, buatGedung, keMeter } from 'gedung3d';
+import { TL, WARNA_DINDING, bahanGedung, buatGedung, buatGedungDenah, keMeter } from 'gedung3d';
 
-const lantai = {{ Js::from($lantai) }}, gedung = {{ Js::from($gedung) }}, sekitar = {{ Js::from($sekitar) }};
+const gedung = {{ Js::from($gedung) }}, sekitar = {{ Js::from($sekitar) }};
+let lantai = {{ Js::from($lantai) }}, belumDitaruh = [];
+// Denah gambar sendiri: lantai & letak ruangan mengikuti denah. Ruangan yang belum digambar hanya tampil di daftar.
+const rencana = gedung?.tata_denah?.lantai?.length ? gedung.tata_denah : null;
+if (rencana) {
+    const semuaRuangan = lantai.flatMap(l => l.ruangan), per = new Map(semuaRuangan.map(r => [r.id, r])), dipakai = new Set();
+    lantai = rencana.lantai.map((l, i) => ({ nama: `Lantai ${i + 1}`, ruangan: l.ruang.filter(a => a.r != null && per.has(a.r) && !dipakai.has(a.r) && dipakai.add(a.r)).map(a => per.get(a.r)) }));
+    belumDitaruh = semuaRuangan.filter(r => !dipakai.has(r.id));
+}
 const $ = id => document.getElementById(id);
 const el = (tag, kelas, teks = '') => Object.assign(document.createElement(tag), { className: kelas, textContent: teks });
 const pg = buatPanggung($('panggung'));
@@ -96,7 +107,7 @@ if (pg) {
     const { scene } = pg, perabot = new Perabot(pg), { denah, asal } = siapkanDenah();
     const warna = { warna: gedung?.warna ?? '#2563eb', warna_dinding: gedung?.warna_dinding ?? null, warna_atap: gedung?.warna_atap ?? null };
     const bahan = bahanGedung(warna);
-    const bangunan = buatGedung(denah, lantai.map(l => l.ruangan), bahan), { lantai: bagian, atap, kamar } = bangunan;
+    const bangunan = rencana ? buatGedungDenah(rencana, new Map(semua.map(r => [r.id, r])), bahan) : buatGedung(denah, lantai.map(l => l.ruangan), bahan), { lantai: bagian, atap, kamar } = bangunan;
     kamar.forEach(k => Object.assign(k.ruangan, { kamar: k, pusat: k.pusat }));
     scene.add(...bagian, atap);
     pg.langit();
@@ -111,7 +122,8 @@ if (pg) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i), position.getZ(i));
     rumput.position.y = -.46;
     rumput.receiveShadow = true;
-    const foto = asal && tanahSatelit(asal);
+    // Denah gambar sendiri belum tentu searah dengan foto satelit, jadi fotonya tidak dipakai
+    const foto = asal && !rencana && tanahSatelit(asal);
     if (foto) scene.add(foto);
     const paving = bahanFoto('rectangular_paving', 2.5), lingkungan = new THREE.Group();
     if (!foto) lingkungan.add(rabat(bangunan, paving));
@@ -155,6 +167,7 @@ if (pg) {
         return s;
     };
     semua.forEach(r => { r.label = label(r); });
+    const tanda = (bangunan.nama ?? []).map(t => Object.assign(t, { label: label(t) }));
 
     const potong = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
     const bahanPotong = [BAHAN.dinding, BAHAN.dindingBawah, BAHAN.kusen, BAHAN.kaca, BAHAN.pintu, BAHAN.logam, bahan.dinding, bahan.dindingBawah, bahan.aksen, bahan.kaca];
@@ -172,7 +185,7 @@ if (pg) {
         // Dari luar kaca tampak gelap seperti aslinya; saat melihat isi lantai kaca dibuat bening
         bahan.kaca.color.set(luar ? '#2d4552' : '#b9dcea');
         Object.assign(bahan.kaca, luar ? { opacity: .88, metalness: .5 } : { opacity: .38, metalness: .1 });
-        semua.forEach(r => { r.label.visible = r.lantai === i; });
+        [...semua, ...tanda].forEach(r => { r.label.visible = r.lantai === i; });
         perabot.atur(luar ? [] : semua.filter(r => r.lantai === i).flatMap(r => {
             const isi = r.tata.benda.filter(b => KATALOG[b.j]), { p, l, putar, pusat } = r.kamar, c = Math.cos(putar), s = Math.sin(putar);
             return isi.filter(b => !KATALOG[b.j].plafon && !(KATALOG[b.j].dinding > 1.3)).map(b => {
@@ -216,7 +229,12 @@ if (pg) {
         t.append(el('span', 'text-muted small', l.nama));
         $('daftar').append(t);
     }));
-    if (!semua.length) $('daftar').append(el('div', 'list-group-item text-muted small', 'Belum ada ruangan di gedung ini.'));
+    belumDitaruh.forEach(r => {
+        const t = Object.assign(el('a', 'list-group-item list-group-item-action d-flex justify-content-between', r.nama), { href: r.url });
+        t.append(el('span', 'text-muted small', 'belum di denah'));
+        $('daftar').append(t);
+    });
+    if (!semua.length && !belumDitaruh.length) $('daftar').append(el('div', 'list-group-item text-muted small', 'Belum ada ruangan di gedung ini.'));
 
     let awal = null;
     const kanvas = pg.renderer.domElement;
