@@ -29,6 +29,15 @@ class Ruang3dController extends Controller
                     }
                 }
             }],
+            // Pintu: s = sisi dinding (0..3), t = letak sepanjang dinding
+            'pintu' => 'sometimes|list|max:8',
+            'pintu.*.s' => 'required|integer|between:0,3',
+            'pintu.*.t' => 'required|numeric|between:-20,20',
+            // Sekat (split ruangan): s = arah (0 membagi panjang, 1 membagi lebar), v = letak, t = letak pintu (boleh tanpa pintu)
+            'sekat' => 'sometimes|list|max:6',
+            'sekat.*.s' => 'required|integer|between:0,1',
+            'sekat.*.v' => 'required|numeric|between:-20,20',
+            'sekat.*.t' => 'nullable|numeric|between:-20,20',
         ]);
         $ruangan->tata_letak = [
             'panjang' => (float) $data['panjang'],
@@ -37,6 +46,12 @@ class Ruang3dController extends Controller
                 'j' => $b['j'], 'x' => round($b['x'], 3), 'z' => round($b['z'], 3), 'r' => round($b['r'], 4),
                 ...(isset($b['i']) ? ['i' => $b['i']] : []),
             ], $data['benda']),
+            // Tanpa data pintu, tampilan memakai pintu bawaan di dinding koridor
+            ...(isset($data['pintu']) ? ['pintu' => array_map(fn ($p) => ['s' => (int) $p['s'], 't' => round($p['t'], 3)], $data['pintu'])] : []),
+            'sekat' => array_map(fn ($s) => [
+                's' => (int) $s['s'], 'v' => round($s['v'], 3),
+                ...(isset($s['t']) ? ['t' => round($s['t'], 3)] : []),
+            ], $data['sekat'] ?? []),
         ];
         $ruangan->save();
         return response()->json(['ok' => true]);

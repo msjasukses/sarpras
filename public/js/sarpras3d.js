@@ -187,7 +187,7 @@ export const KATALOG = {
         },
     },
     proyektor: {
-        nama: 'Proyektor', ukuran: [.34, .6, .28], plafon: true, cari: /proyektor|projector|infocus|\blcd\b/i, buat() {
+        nama: 'Proyektor', ukuran: [.34, .6, .28], plafon: true, cari: /^(?!.*(layar|screen)).*(proyektor|projector|infocus|\blcd\b)/i, buat() {
             const lensa = tabung(B.hitam, .04, .04, 0, .06, .14);
             lensa.rotation.x = PI / 2;
             return grup(kotak(B.putih, .34, .11, .27, 0, 0, 0, .02), lensa, tabung(B.logam, .02, .49, 0, .11));
@@ -196,6 +196,18 @@ export const KATALOG = {
     tv: {
         nama: 'TV', ukuran: [1.25, .72, .06], dinding: 1.25, cari: /\btv\b|televisi|smart/i,
         buat: () => grup(kotak(B.hitam, 1.25, .72, .05, 0, 0, 0, .01), kotak(B.layar, 1.22, .68, .004, 0, .022, .025)),
+    },
+    layar_proyektor: {
+        // Layar gulung tempel dinding: kotak gulungan di atas, kain putih bertepi hitam, batang pemberat & tali tarik di bawah
+        nama: 'Layar proyektor', ukuran: [2.1, 1.75, .1], dinding: 1.05, cari: /layar|screen/i, buat() {
+            const kain = warna('#f4f5f4', .92);
+            return grup(
+                kotak(B.putih, 2.02, .09, .09, 0, 1.66, 0, .03), kotak(B.abu, .04, .1, .1, -1.03, 1.655), kotak(B.abu, .04, .1, .1, 1.03, 1.655),
+                kotak(B.logam, .06, .05, .03, -.8, 1.68, -.045), kotak(B.logam, .06, .05, .03, .8, 1.68, -.045),
+                kotak(kain, 1.96, 1.52, .006, 0, .14, .005), kotak(B.hitam, 1.96, .12, .004, 0, 1.54, .01),
+                kotak(B.hitam, .04, 1.4, .004, -.96, .14, .01), kotak(B.hitam, .04, 1.4, .004, .96, .14, .01), kotak(B.hitam, 1.96, .04, .004, 0, .14, .01),
+                kotak(B.abu, 2, .035, .03, 0, .1, .006, .01), tabung(B.hitam, .006, .07, 0, .03, .02), tabung(B.hitam, .015, .03, 0, .01, .02));
+        },
     },
     ac: {
         nama: 'AC', ukuran: [.9, .3, .22], dinding: 2.65, cari: /\bac\b|air.?cond/i,
@@ -495,23 +507,95 @@ export function bukaanDinding(p, pintu) {
     return pintu ? [{ x: -p / 2 + .95, pintu: true }, ...hasil] : hasil;
 }
 
-/** Ruangan tunggal. Dinding yang membelakangi kamera disembunyikan lewat sembunyikan(camera). */
-export function buatKamar(p, l) {
+/* ---------- Pintu & sekat ----------
+   Pintu: {s: sisi dinding, t: letak tengahnya sepanjang dinding (koordinat z untuk sisi 0/1, x untuk sisi 2/3)}.
+   Sisi: 0 = -x (papan tulis), 1 = +x, 2 = -z, 3 = +z (koridor).
+   Sekat: {s: 0 = dinding sejajar z di x = v (membagi panjang), 1 = sejajar x di z = v (membagi lebar), t?: letak pintunya}. */
+
+export const SISI = ['Dinding depan (papan tulis)', 'Dinding belakang', 'Dinding samping', 'Dinding koridor'];
+const LEBAR_PINTU = 1;
+const batasi = (v, b) => Math.max(-Math.max(b, 0), Math.min(Math.max(b, 0), v));
+export const panjangSisi = (s, p, l) => s < 2 ? l : p;
+export const pintuBawaan = p => [{ s: 3, t: p / 2 - .95 }];
+
+/** Tata letak lama belum menyimpan pintu & sekat: pakai pintu bawaan di dinding koridor. */
+export function lengkapi(t) {
+    t.pintu ??= pintuBawaan(t.panjang);
+    t.sekat ??= [];
+    return t;
+}
+
+/** Letak & arah pintu di dunia; arah r menghadap ke dalam ruangan. */
+export const letakPintu = ({ s, t }, p, l) => [{ x: -p / 2, z: t, r: PI / 2 }, { x: p / 2, z: t, r: -PI / 2 }, { x: t, z: -l / 2, r: 0 }, { x: t, z: l / 2, r: PI }][s];
+
+/** Jaga pintu tetap di dindingnya. false bila bertumpuk dengan pintu lain di dinding yang sama. */
+export function pasPintu(o, semua, p, l) {
+    o.t = batasi(o.t, panjangSisi(o.s, p, l) / 2 - .6);
+    return semua.every(q => q === o || q.s !== o.s || Math.abs(q.t - o.t) >= LEBAR_PINTU + .15);
+}
+
+/** Letak kosong untuk pintu baru di sisi s, dari tengah ke tepi. */
+export function tempatPintu(s, semua, p, l) {
+    const b = panjangSisi(s, p, l) / 2 - .6;
+    for (let i = 0; i <= b * 8; i++) {
+        const o = { s, t: (i % 2 ? -1 : 1) * Math.ceil(i / 2) * .25 };
+        if (Math.abs(o.t) <= b && pasPintu(o, semua, p, l)) return o;
+    }
+    return null;
+}
+
+/** Jaga sekat (dan pintunya) di dalam ruangan. */
+export function pasSekat(o, p, l) {
+    o.v = batasi(o.v, (o.s ? l : p) / 2 - .4);
+    if (o.t != null) o.t = batasi(o.t, (o.s ? p : l) / 2 - .6);
+    return o;
+}
+
+/** Jendela di sela pintu sepanjang dinding n (koordinat lokal dinding). */
+function jendelaDiSela(n, pintu) {
+    const hasil = [];
+    let a = -n / 2 + .4;
+    [...pintu, n / 2 + .35].sort((x, y) => x - y).forEach(x => {
+        const g = x - .75 - a, k = Math.max(0, Math.floor(g / 2));
+        for (let i = 0; i < k; i++) hasil.push({ x: a + g * (i + .5) / k });
+        a = x + .75;
+    });
+    return hasil;
+}
+
+/** Ruangan tunggal. Dinding yang membelakangi kamera disembunyikan lewat sembunyikan(camera).
+ *  userData.pintu: kotak tak terlihat untuk memilih pintu, userData.sekat: dinding sekat. */
+export function buatKamar(p, l, { pintu = pintuBawaan(p), sekat = [] } = {}) {
     const g = grup(buatLantai(p, l));
     const alas = kotak(B.beton, p + .28, .2, l + .28, 0, -.205);
     alas.receiveShadow = true;
     g.add(alas);
-    const dinding = [
-        [p, 0, -l / 2, 0, bukaanDinding(p)],
-        [p, 0, l / 2, PI, bukaanDinding(p, true).map(b => ({ ...b, x: -b.x }))],
-        [l + .28, -p / 2, 0, PI / 2, []],
-        [l + .28, p / 2, 0, -PI / 2, []],
-    ].map(([panjang, x, z, r, bukaan]) => {
-        const d = jadikanMesh(buatDinding(panjang, bukaan), false);
+    // Arah lokal dinding berlawanan dengan sumbu dunia pada sisi 0 dan 3
+    const lokal = (s, t) => (s === 1 || s === 2 ? 1 : -1) * t;
+    const dinding = [[l + .28, -p / 2, 0, PI / 2], [l + .28, p / 2, 0, -PI / 2], [p, 0, -l / 2, 0], [p, 0, l / 2, PI]].map(([panjang, x, z, r], s) => {
+        const di = pintu.filter(o => o.s === s).map(o => lokal(s, o.t));
+        const d = jadikanMesh(buatDinding(panjang, [...di.map(x => ({ x, pintu: true })), ...(s > 1 ? jendelaDiSela(panjang, di) : [])]), false);
         const arah = new THREE.Vector3(Math.sin(r), 0, Math.cos(r));
         d.position.set(x, 0, z).addScaledVector(arah, -.07);
         d.rotation.y = r;
         d.userData.arah = arah;
+        g.add(d);
+        return d;
+    });
+    g.userData.pintu = pintu.map(o => {
+        const { x, z, r } = letakPintu(o, p, l), m = new THREE.Mesh(new THREE.BoxGeometry(LEBAR_PINTU, 2.15, .3), B.kusen);
+        m.position.set(x, 1.075, z);
+        m.rotation.y = r;
+        m.visible = false;
+        m.userData = { pintu: o, dinding: dinding[o.s] };
+        g.add(m);
+        return m;
+    });
+    g.userData.sekat = sekat.map(o => {
+        const d = jadikanMesh(buatDinding(o.s ? p : l, o.t == null ? [] : [{ x: o.s ? o.t : -o.t, pintu: true }], true));
+        d.position.set(o.s ? 0 : o.v, 0, o.s ? o.v : 0);
+        d.rotation.y = o.s ? 0 : PI / 2;
+        d.userData.sekat = o;
         g.add(d);
         return d;
     });
@@ -522,15 +606,22 @@ export function buatKamar(p, l) {
 /** Barang dinding hanya terlihat dari sisi depan, mengikuti dinding yang disembunyikan. */
 export const tampakDari = (b, camera) => !KATALOG[b.j].dinding || (camera.position.x - b.x) * Math.sin(b.r) + (camera.position.z - b.z) * Math.cos(b.r) > 0;
 
-/** Tempelkan barang dinding ke dinding terdekat; barang lain dijaga tetap di dalam ruangan. */
-export function rapikan(b, p, l) {
+/** Tempelkan barang dinding ke dinding atau sekat terdekat; barang lain dijaga tetap di dalam ruangan. */
+export function rapikan(b, p, l, sekat = []) {
     const k = KATALOG[b.j];
     if (k.dinding) {
-        const jarak = [b.x + p / 2, p / 2 - b.x, b.z + l / 2, l / 2 - b.z], sisi = jarak.indexOf(Math.min(...jarak)), d = k.ukuran[2] / 2 + .005;
-        b.r = [PI / 2, -PI / 2, 0, PI][sisi];
-        if (sisi < 2) b.x = (sisi ? 1 : -1) * (p / 2 - d); else b.z = (sisi === 3 ? 1 : -1) * (l / 2 - d);
-        const tepi = k.ukuran[0] / 2 + .05, batas = (v, n) => Math.max(-Math.max(n / 2 - tepi, 0), Math.min(Math.max(n / 2 - tepi, 0), v));
-        if (sisi < 2) b.z = batas(b.z, l); else b.x = batas(b.x, p);
+        // Muka dinding: x = tegak lurus sumbu x, v = letaknya, n = arah hadapnya
+        const muka = [{ x: true, v: -p / 2, n: 1 }, { x: true, v: p / 2, n: -1 }, { x: false, v: -l / 2, n: 1 }, { x: false, v: l / 2, n: -1 },
+            ...sekat.flatMap(o => [-1, 1].map(n => ({ x: !o.s, v: o.v + n * .07, n })))];
+        let pilih = muka[0], dekat = Infinity;
+        muka.forEach(m => {
+            const jarak = ((m.x ? b.x : b.z) - m.v) * m.n; // negatif = di belakang muka ini
+            if (jarak > -.3 && Math.abs(jarak) < dekat) [pilih, dekat] = [m, Math.abs(jarak)];
+        });
+        const d = k.ukuran[2] / 2 + .005, tepi = k.ukuran[0] / 2 + .05;
+        b.r = pilih.x ? pilih.n * PI / 2 : pilih.n > 0 ? 0 : PI;
+        if (pilih.x) [b.x, b.z] = [pilih.v + pilih.n * d, batasi(b.z, l / 2 - tepi)];
+        else [b.z, b.x] = [pilih.v + pilih.n * d, batasi(b.x, p / 2 - tepi)];
         return b;
     }
     const c = Math.abs(Math.cos(b.r)), s = Math.abs(Math.sin(b.r));
@@ -586,14 +677,17 @@ export function susunOtomatis({ jenis, nama, inventaris }) {
         taruh(u, x - d / 2 - .03, z + w / 2, -PI / 2);
         z += w + .1;
     });
-    plafon.forEach((u, i) => u.j === 'proyektor' ? taruh(u, -p / 2 + 2.6, i * .6, -PI / 2) : taruh(u, (i % 3 - 1) * p / 4 + .5, (Math.floor(i / 3) % 2 - .5) * l / 3, 0));
     if (['kelas', 'lab'].includes(jenis) && !dinding.some(u => u.j === 'papan_tulis')) taruh({ j: 'papan_tulis' }, -p / 2, 0, 0);
-    dinding.forEach((u, i) => u.j === 'papan_tulis' ? taruh(u, -p / 2, i * 2.5, 0) : u.j === 'ac' ? taruh(u, (i - 1) * 1.5, -l / 2, 0) : taruh(u, -p / 2, (i % 2 ? -1 : 1) * (1.9 + i * .5), 0));
+    dinding.forEach((u, i) => u.j === 'papan_tulis' ? taruh(u, -p / 2, i * 2.5, 0) : u.j === 'ac' ? taruh(u, (i - 1) * 1.5, -l / 2, 0)
+        : u.j === 'layar_proyektor' ? taruh(u, -p / 2, -2.5, 0) : taruh(u, -p / 2, (i % 2 ? -1 : 1) * (1.9 + i * .5), 0));
+    // Proyektor diarahkan ke layar bila ada
+    const layar = benda.find(b => b.j === 'layar_proyektor');
+    plafon.forEach((u, i) => u.j === 'proyektor' ? taruh(u, -p / 2 + 2.6, (layar?.z ?? 0) + i * .6, -PI / 2) : taruh(u, (i % 3 - 1) * p / 4 + .5, (Math.floor(i / 3) % 2 - .5) * l / 3, 0));
     return { panjang: p, lebar: l, benda: benda.slice(0, 600) };
 }
 
 /** Tata letak tersimpan, atau susunan otomatis bila belum pernah ditata. */
-export const tataLetak = r => r.tata_letak ? structuredClone(r.tata_letak) : susunOtomatis(r);
+export const tataLetak = r => lengkapi(r.tata_letak ? structuredClone(r.tata_letak) : susunOtomatis(r));
 
 /* ---------- Bahan luar gedung ---------- */
 

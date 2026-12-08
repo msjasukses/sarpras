@@ -37,6 +37,28 @@ class Ruang3dTest extends TestCase
         $this->assertSame([], $r->fresh()->tata_letak['benda']);
     }
 
+    public function test_pintu_dan_sekat_tersimpan(): void
+    {
+        $r = Ruangan::first();
+        $this->get("/ruangan/{$r->id}/3d")->assertOk()->assertSee('Split panjang');
+
+        $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => [['j' => 'layar_proyektor', 'x' => -4.45, 'z' => -2.5, 'r' => 1.5708]],
+            'pintu' => [['s' => 3, 't' => 3.55], ['s' => 0, 't' => -1.23456]],
+            'sekat' => [['s' => 0, 'v' => 1.5, 't' => -2], ['s' => 1, 'v' => 0, 't' => null]],
+        ])->assertOk();
+        $tata = $r->fresh()->tata_letak;
+        $this->assertEquals([['s' => 3, 't' => 3.55], ['s' => 0, 't' => -1.235]], $tata['pintu']);
+        $this->assertEquals([['s' => 0, 'v' => 1.5, 't' => -2], ['s' => 1, 'v' => 0]], $tata['sekat']);
+
+        // Tanpa data pintu: tidak disimpan, tampilan memakai pintu bawaan
+        $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => []])->assertOk();
+        $this->assertArrayNotHasKey('pintu', $r->fresh()->tata_letak);
+
+        foreach ([['pintu' => [['s' => 4, 't' => 0]]], ['pintu' => [['s' => 0]]], ['sekat' => [['s' => 2, 'v' => 0]]], ['sekat' => [['s' => 0, 'v' => 'a']]], ['sekat' => 'x']] as $salah) {
+            $this->putJson("/ruangan/{$r->id}/3d", ['panjang' => 9, 'lebar' => 8, 'benda' => []] + $salah)->assertUnprocessable();
+        }
+    }
+
     public function test_tolak_tata_letak_tidak_valid(): void
     {
         $r = Ruangan::first();
