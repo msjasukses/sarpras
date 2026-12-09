@@ -186,6 +186,24 @@ export const KATALOG = {
             return grup(kotak(B.hitam, .3, .04, .22), badan, kepala, organ('#c96a6a', -.06, .42, .05, 1.5), organ('#c96a6a', .06, .42, .05, 1.5), organ('#8f1d1d', .012, .39, .033), organ('#7a3b22', -.035, .3, .055, .6), organ('#dba25f', 0, .19, .075, .9));
         },
     },
+    cctv: {
+        // Kamera kubah tempel plafon: dudukan bundar putih, kubah kaca gelap, lensa di dalamnya
+        nama: 'CCTV', ukuran: [.15, .11, .15], plafon: true, cari: /cctv|kamera.*(pengawas|keamanan)|\bip.?cam|\bdvr\b|\bnvr\b/i, buat() {
+            const kubah = new THREE.Mesh(new THREE.SphereGeometry(.058, 28, 14, 0, PI * 2, PI / 2, PI / 2), warna('#1d2530', .08, { metalness: .3, transparent: true, opacity: .8 }));
+            kubah.position.y = .07;
+            const lensa = tabung(B.hitam, .016, .03, 0, .035, .012), kaca = tabung(warna('#3a6ea5', .05, { metalness: .6 }), .01, .003, 0, .033, .012);
+            [lensa, kaca].forEach(m => { m.rotation.x = .9; });
+            return grup(tabung(B.putih, .075, .025, 0, .085), tabung(B.putih, .064, .018, 0, .067, 0, .068), lensa, kaca, kubah,
+                tabung(warna('#e23b3b', .3, { emissive: '#ff2a2a', emissiveIntensity: 1 }), .005, .003, .05, .082, .045));
+        },
+    },
+    access_point: {
+        // Access point Wi-Fi tempel plafon: piringan putih tipis dengan lampu status
+        nama: 'Access point Wi-Fi', ukuran: [.22, .045, .22], plafon: true, cari: /access.?point|wi-?fi|hotspot|\bunifi\b|\bap\b.*(tp.?link|ruijie|aruba|cisco|mikrotik)/i, buat() {
+            return grup(tabung(B.putih, .11, .036, 0, .009, 0, .1), tabung(B.putih, .1, .009, 0, 0, 0, .085),
+                tabung(warna('#4fd1ff', .3, { emissive: '#22b8ff', emissiveIntensity: 1.2 }), .012, .002, 0, -.001));
+        },
+    },
     proyektor: {
         nama: 'Proyektor', ukuran: [.34, .6, .28], plafon: true, cari: /^(?!.*(layar|screen)).*(proyektor|projector|infocus|\blcd\b)/i, buat() {
             const lensa = tabung(B.hitam, .04, .04, 0, .06, .14);
@@ -717,7 +735,12 @@ export function susunOtomatis({ jenis, nama, inventaris }) {
         : taruh(u, -p / 2, (i % 2 ? -1 : 1) * (1.9 + i * .5), 0));
     // Proyektor diarahkan ke layar bila ada
     const layar = benda.find(b => b.j === 'layar_proyektor');
-    plafon.forEach((u, i) => u.j === 'proyektor' ? taruh(u, -p / 2 + 2.6, (layar?.z ?? 0) + i * .6, -PI / 2) : taruh(u, (i % 3 - 1) * p / 4 + .5, (Math.floor(i / 3) % 2 - .5) * l / 3, 0));
+    // CCTV di sudut belakang menghadap ke depan ruangan, access point di tengah plafon (di antara kipas)
+    let cctv = 0, ap = 0;
+    plafon.forEach((u, i) => u.j === 'proyektor' ? taruh(u, -p / 2 + 2.6, (layar?.z ?? 0) + i * .6, -PI / 2)
+        : u.j === 'cctv' ? (k => taruh(u, p / 2 - .25 - Math.floor(k / 2) * 1.5, (k % 2 ? -1 : 1) * (l / 2 - .25), k % 2 ? -PI / 4 : -PI * 3 / 4))(cctv++)
+        : u.j === 'access_point' ? (k => taruh(u, .5 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * p / 4, 0, 0))(ap++)
+        : taruh(u, (i % 3 - 1) * p / 4 + .5, (Math.floor(i / 3) % 2 - .5) * l / 3, 0));
     return { panjang: p, lebar: l, benda: benda.slice(0, 600) };
 }
 
